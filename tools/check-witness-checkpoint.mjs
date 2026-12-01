@@ -8,6 +8,7 @@ import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import {
   WITNESS_CHECKPOINT_DOMAIN, rawPublicKeyHex, signWitnessSlice, witnessCheckpointMessage, witnessSliceRoot,
 } from "../src/witnessCheckpoint.mjs";
+import { createWitnessServer } from "../src/witnessServer.mjs";
 
 const problems = [];
 const check = (condition, message) => { if (condition) console.log("  ok    " + message); else problems.push(message); };
@@ -30,6 +31,17 @@ check(signed.checkpoint.root === witnessSliceRoot(blocks), "the checkpoint root 
 check(signed.checkpoint.operatorKey === publicHex && /^[0-9a-f]{64}$/.test(publicHex),
   "the checkpoint carries the raw Ed25519 public key");
 check(/^[0-9a-f]{128}$/.test(signed.checkpoint.signature), "the signature is 64 bytes of hex");
+{
+  const ec = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  let refused = false;
+  try { rawPublicKeyHex(ec.privateKey); } catch (error) { refused = /Ed25519/.test(String(error && error.message)); }
+  check(refused, "a non-Ed25519 operator key is refused");
+  let startupRefused = false;
+  try {
+    createWitnessServer({ network: "stagenet", daemonUrl: "http://127.0.0.1:38081", signingKey: ec.privateKey });
+  } catch (error) { startupRefused = /Ed25519/.test(String(error && error.message)); }
+  check(startupRefused, "the server refuses to start with a non-Ed25519 operator key");
+}
 
 console.log("=== 2) THE SIGNATURE COVERS THE CANONICAL BYTES ===");
 {

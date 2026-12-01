@@ -48,7 +48,11 @@ export function witnessCheckpointMessage(slice) {
 }
 
 export function rawPublicKeyHex(privateKey) {
-  const der = createPublicKey(privateKey).export({ type: "spki", format: "der" });
+  const publicKey = createPublicKey(privateKey);
+  if (publicKey.asymmetricKeyType !== "ed25519") {
+    throw new Error("witness checkpoint: the operator key must be Ed25519");
+  }
+  const der = publicKey.export({ type: "spki", format: "der" });
   if (der.length < 32) throw new Error("witness checkpoint: public key is too short");
   return Buffer.from(der.subarray(der.length - 32)).toString("hex");
 }
