@@ -10,9 +10,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import { createConnection } from "node:net";
 import { networkInterfaces } from "node:os";
 import { ROUTES, createWitnessServer, envBoolean, isLoopbackAddress, listenHostFromEnv, listenPortFromEnv } from "../src/witnessServer.mjs";
+import { witnessCheckpointMessage, witnessSliceRoot } from "../src/witnessCheckpoint.mjs";
 import {
   DAEMON_RESPONSE_LIMITS, WITNESS_SLICE_BLOCKS, WitnessSliceError,
   assertWitnessSliceShape, daemonDirect, parseWitnessSliceRequest, readWitnessSlice, witnessSliceBounds,
@@ -310,6 +312,35 @@ try {
   };
   await rejects(() => readWitnessSlice({ daemonUrl: "http://127.0.0.1:1", network: "stagenet", slice: 5, top: 119,
     fetchImpl: dyingFetch, timeoutMs: 50 }), "daemon-unavailable", "a daemon that dies mid-slice does not become empty blocks");
+
+  // A SIGNED DEPLOYMENT. The checkpoint is attached by the route, not by the reader; the signature covers the
+  // canonical slice facts and the pin is the raw Ed25519 key that /info publishes.
+  {
+    const keys = generateKeyPairSync("ed25519");
+    const publicKey = createPublicKey(keys.privateKey);
+    const signedServer = createWitnessServer({ network: "stagenet", daemonUrl: daemon.url, signingKey: keys.privateKey });
+    await new Promise((resolve) => signedServer.listen(0, "127.0.0.1", resolve));
+    try {
+      const signedBase = "http://127.0.0.1:" + signedServer.address().port;
+      const info = await (await fetch(signedBase + "/info")).json();
+      check(info.features && info.features.signed === true && /^[0-9a-f]{64}$/.test(info.operatorKey),
+        "info publishes the signed feature and the raw operator key");
+      const answer = await fetch(signedBase + "/v1/witness/slice", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(good),
+      });
+      const body = await answer.json();
+      check(answer.status === 200 && body.checkpoint && body.checkpoint.operatorKey === info.operatorKey,
+        "the slice carries a checkpoint for the published key");
+      check(body.checkpoint.root === witnessSliceRoot(body.blocks), "the checkpoint root matches the served blocks");
+      const ok = verify(null, Buffer.from(witnessCheckpointMessage(body), "utf8"), publicKey,
+        Buffer.from(body.checkpoint.signature, "hex"));
+      check(ok, "the route's checkpoint verifies over the canonical slice");
+      const tampered = { ...body, blocks: body.blocks.map((block, i) => i === 0 ? { ...block, hash: hash(999) } : block) };
+      check(witnessSliceRoot(tampered.blocks) !== body.checkpoint.root, "a changed block changes the root");
+    } finally {
+      await close(signedServer);
+    }
+  }
 
   const witness = createWitnessServer({
     network: "stagenet", daemonUrl: daemon.url, operator: "Local Operator", contact: "ops@example.test",

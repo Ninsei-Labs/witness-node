@@ -20,6 +20,8 @@
 //   WITNESS_REQUEST_TIMEOUT_MS  request and header deadline (default: 10000)
 //   WITNESS_SLICE_DEADLINE_MS   total slice deadline (default: 55000)
 //
+import { readFileSync } from "node:fs";
+import { createPrivateKey } from "node:crypto";
 import { ROUTES, createWitnessServer, envBoolean, envText, listenHostFromEnv, listenPortFromEnv } from "./src/witnessServer.mjs";
 import { WITNESS_SLICE_BLOCKS, WITNESS_VERSION } from "./src/witnessSlice.mjs";
 
@@ -79,10 +81,19 @@ function boolEnv(name, fallback) {
 const metricsPublished = boolEnv("WITNESS_METRICS_PUBLISH", false);
 const allowGetBlock = boolEnv("WITNESS_ALLOW_GET_BLOCK", false);
 const allowPool = boolEnv("WITNESS_ALLOW_POOL", true);
+let signingKey = null;
+const keyFile = String(envValue("WITNESS_OPERATOR_KEY_FILE") || "").trim();
+if (keyFile) {
+  try { signingKey = createPrivateKey(readFileSync(keyFile, "utf8")); }
+  catch (error) {
+    console.error("witness: WITNESS_OPERATOR_KEY_FILE could not be read: " + String((error && error.message) || error));
+    process.exit(1);
+  }
+}
 
 const server = createWitnessServer({
   network, daemonUrl, allowOrigin, operator, contact, metricsPublished, healthTtlMs, maxInflight, timeoutMs,
-  requestTimeoutMs, headersTimeoutMs: requestTimeoutMs, allowGetBlock, allowPool, sliceDeadlineMs,
+  requestTimeoutMs, headersTimeoutMs: requestTimeoutMs, allowGetBlock, allowPool, sliceDeadlineMs, signingKey,
 });
 server.on("error", (error) => {
   console.error(JSON.stringify({ event: "witness_listener_failed", why: String((error && error.message) || error) }));

@@ -51,6 +51,61 @@ A slice below the daemon tip has exactly `grid` blocks. The heights are consecut
 
 The slice that contains the daemon tip is partial. Its `to` is the top block. `complete` is `false`, and `tip` names that block with its height and hash. The client accepts `complete: false` only for the last slice of its walk. The `tip.height` must not be below the top the client read. A higher tip is a block that arrived during the walk, and it is accepted. A lower tip is refused. The walk never asks for a height above the tip, and absence is counted only up to it. The witness reads `top_block_hash` with the tip and refuses the slice with `502 bad-daemon-answer` when the last block's hash differs, so a reorg between the tip read and the block reads is not served as a consistent slice. A slice that starts above the daemon top is refused with `503 not-synchronized`: the witness is behind the caller, and the caller can retry.
 
+## Signed checkpoint
+
+A witness configured with `WITNESS_OPERATOR_KEY_FILE` adds a `checkpoint` to every slice answer. The file is an
+unencrypted PKCS#8 PEM Ed25519 private key; the public key is the last 32 bytes of its SPKI DER encoding and is
+published as `operatorKey` in `/info`. The operator key is a pin, not a key distributed by the answer: a client
+compares the carried key with the configured one before it verifies.
+
+```json
+{
+  "checkpoint": {
+    "version": 1,
+    "network": "stagenet",
+    "grid": 20,
+    "slice": 73451,
+    "root": "<64 hex>",
+    "tip": null,
+    "operatorKey": "<64 hex>",
+    "signature": "<128 hex>"
+  }
+}
+```
+
+The root is a Merkle root over the slice blocks. A leaf is
+`sha256("ninsei-witness-checkpoint-v1:leaf\n" + height + "\n" + block_hash)`, where the hash is lowercase and
+unprefixed. An internal node is `sha256(left || right)`; when a level has an odd number of nodes, the last node is
+promoted unchanged. `tip` is `null` for a complete slice and `{height, hash}` for the partial tip slice.
+
+The signature is Ed25519 over the UTF-8 bytes of this newline-delimited string, with no trailing newline:
+
+```text
+ninsei-witness-checkpoint-v1
+<network>
+<grid>
+<slice>
+<from>
+<to>
+<1|0 for complete>
+<root>
+<tip.height:tip.hash, or none>
+```
+
+The signature binds the network, the fixed slice, the served range, the completion flag, the block root and the tip.
+It does not cover the transaction bodies; the client reads those from `/get_transactions` and matches them against
+the rooted block hashes. A witness without a configured key serves the same slice response without a checkpoint;
+clients that pin a key refuse that answer.
+
+A key rotation is a restart with a new key file. Clients update the pin; an answer signed by the old key is refused
+after the pin changes. The key file contains a secret: keep it outside the image, readable only by the service user,
+and never put it in `WITNESS_OPERATOR`, `/info` or logs.
+
+```sh
+openssl genpkey -algorithm Ed25519 -out /etc/ninsei/witness-operator.pem
+chmod 600 /etc/ninsei/witness-operator.pem
+```
+
 ## Why a slice
 
 An exact `get_block(height)` tells the witness the order's start or payout block. A fixed slice tells it only a
@@ -144,6 +199,7 @@ Optional settings:
 | `WITNESS_TIMEOUT_MS` | `8000` | per-daemon request deadline |
 | `WITNESS_OPERATOR` | unset | optional public operator name in `/info` and metrics |
 | `WITNESS_CONTACT` | unset | optional public contact in `/info` |
+| `WITNESS_OPERATOR_KEY_FILE` | unset | unencrypted PKCS#8 PEM Ed25519 key; adds a signed `checkpoint` to every slice |
 | `WITNESS_METRICS_PUBLISH` | unset | `1` exposes `/metrics` beyond loopback |
 | `WITNESS_ALLOW_GET_BLOCK` | unset | `1` adds the narrow exact-height `get_block` compatibility method |
 | `WITNESS_ALLOW_POOL` | `1` | `0` turns off the global pool-hashes route |

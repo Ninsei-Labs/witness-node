@@ -50,7 +50,9 @@ async function mutated(name, from, to) {
   if (at < 0) throw new Error("the mutation did not apply: " + name);
   const changed = source.slice(0, at) + to + source.slice(at + from.length);
   const rewritten = changed.replace('from "./witnessSlice.mjs"',
-    'from "' + pathToFileURL(join(ROOT, "src", "witnessSlice.mjs")).href + '"');
+    'from "' + pathToFileURL(join(ROOT, "src", "witnessSlice.mjs")).href + '"')
+    .replace('from "./witnessCheckpoint.mjs"',
+      'from "' + pathToFileURL(join(ROOT, "src", "witnessCheckpoint.mjs")).href + '"');
   const file = join(dir, name + ".mjs");
   writeFileSync(file, rewritten, "utf8");
   return import(pathToFileURL(file).href + "?v=" + name);

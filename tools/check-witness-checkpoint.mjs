@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// A CHECKPOINT IS NOT A SIGNATURE ON A CONVENIENT OBJECT: it signs the canonical slice facts.
+//
+// The test builds a slice from fixed blocks, signs it with a fresh Ed25519 operator key and verifies the exact
+// canonical bytes. Every tampered field must fail; a changed slice must produce a different root.
+import assert from "node:assert/strict";
+import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
+import {
+  WITNESS_CHECKPOINT_DOMAIN, rawPublicKeyHex, signWitnessSlice, witnessCheckpointMessage, witnessSliceRoot,
+} from "../src/witnessCheckpoint.mjs";
+
+const problems = [];
+const check = (condition, message) => { if (condition) console.log("  ok    " + message); else problems.push(message); };
+const hash = (height) => String(height).padStart(64, "0");
+const blocks = Array.from({ length: 20 }, (_, i) => ({
+  height: 100 + i, hash: hash(100 + i), prev_hash: hash(99 + i), num_txes: i === 5 ? 1 : 0,
+  txids: i === 5 ? ["ab".repeat(32)] : [],
+}));
+const slice = { version: 1, network: "stagenet", grid: 20, slice: 5, from: 100, to: 119, complete: true, tip: null, blocks };
+const keys = generateKeyPairSync("ed25519");
+const publicKey = createPublicKey(keys.privateKey);
+const publicHex = rawPublicKeyHex(keys.privateKey);
+const signed = signWitnessSlice(slice, keys.privateKey);
+
+console.log("=== 1) THE CHECKPOINT NAMES THE SLICE AND THE PINNED KEY ===");
+check(signed.checkpoint && signed.checkpoint.version === 1, "the checkpoint carries version 1");
+check(signed.checkpoint.network === "stagenet" && signed.checkpoint.grid === 20 && signed.checkpoint.slice === 5,
+  "the checkpoint names network, grid and slice");
+check(signed.checkpoint.root === witnessSliceRoot(blocks), "the checkpoint root is the Merkle root of the blocks");
+check(signed.checkpoint.operatorKey === publicHex && /^[0-9a-f]{64}$/.test(publicHex),
+  "the checkpoint carries the raw Ed25519 public key");
+check(/^[0-9a-f]{128}$/.test(signed.checkpoint.signature), "the signature is 64 bytes of hex");
+
+console.log("=== 2) THE SIGNATURE COVERS THE CANONICAL BYTES ===");
+{
+  const message = witnessCheckpointMessage(slice);
+  const ok = verify(null, Buffer.from(message, "utf8"), publicKey, Buffer.from(signed.checkpoint.signature, "hex"));
+  check(ok, "the operator signature verifies over the canonical message");
+  check(message.startsWith(WITNESS_CHECKPOINT_DOMAIN + "\n"), "the message starts with the checkpoint domain");
+  for (const field of ["network", "grid", "slice", "from", "to", "complete"]) {
+    const changed = { ...slice, [field]: field === "complete" ? !slice.complete : (typeof slice[field] === "number" ? slice[field] + 1 : slice[field] + "x") };
+    check(witnessCheckpointMessage(changed) !== message, "changing " + field + " changes the signed bytes");
+  }
+}
+
+console.log("=== 3) A TAMPERED SLICE, ROOT, TIP OR SIGNATURE IS NOT VERIFIED ===");
+{
+  const message = witnessCheckpointMessage(slice);
+  const tamperedBlock = witnessSliceRoot(blocks.map((block, i) => i === 0 ? { ...block, hash: hash(999) } : block));
+  check(tamperedBlock !== signed.checkpoint.root, "a changed block hash changes the root");
+  const changedTip = { ...slice, complete: false, tip: { height: 119, hash: hash(119) } };
+  check(witnessCheckpointMessage(changedTip) !== message, "a changed tip changes the signed bytes");
+  const badSignature = { ...signed, checkpoint: { ...signed.checkpoint, signature: "00".repeat(64) } };
+  check(!verify(null, Buffer.from(message, "utf8"), publicKey, Buffer.from(badSignature.checkpoint.signature, "hex")),
+    "a changed signature does not verify");
+  const badRoot = { ...signed, checkpoint: { ...signed.checkpoint, root: "00".repeat(32) } };
+  check(badRoot.checkpoint.root !== witnessSliceRoot(blocks), "a changed root is not the slice root");
+}
+
+console.log("=== 4) A PARTIAL SLICE SIGNS ITS ACTUAL TIP ===");
+{
+  const partial = { ...slice, to: 115, complete: false, tip: { height: 115, hash: hash(115) }, blocks: blocks.slice(0, 16) };
+  const signedPartial = signWitnessSlice(partial, keys.privateKey);
+  const message = witnessCheckpointMessage(partial);
+  check(signedPartial.checkpoint.tip.height === 115 && signedPartial.checkpoint.tip.hash === hash(115),
+    "the partial checkpoint names the actual tip");
+  check(verify(null, Buffer.from(message, "utf8"), publicKey, Buffer.from(signedPartial.checkpoint.signature, "hex")),
+    "the partial checkpoint signature verifies");
+}
+
+console.log("");
+console.log(problems.length ? "FAILED: " + problems.length : "witness checkpoint: all checks passed");
+if (problems.length) process.exit(1);
