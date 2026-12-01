@@ -15,6 +15,7 @@ import {
   DAEMON_RESPONSE_LIMITS, WITNESS_SLICE_BLOCKS, WITNESS_VERSION, WitnessSliceError,
   boundSignal, daemonDirect, parseWitnessSliceRequest, readDaemonTip, readGetBlockCompat, readWitnessSlice,
 } from "./witnessSlice.mjs";
+import { signWitnessSlice, rawPublicKeyHex } from "./witnessCheckpoint.mjs";
 
 const SERVICE = "Ninsei-Witness";
 const PROTOCOL = "witness-v1";
@@ -102,16 +103,21 @@ async function readJson(req, limit) {
  * @param {{network: string, daemonUrl: string, allowOrigin?: string, operator?: string|null,
  *   contact?: string|null, metricsPublished?: boolean, healthTtlMs?: number, maxInflight?: number,
  *   fetchImpl?: Function, timeoutMs?: number, maxBodyBytes?: number, allowGetBlock?: boolean,
- *   allowPool?: boolean, sliceDeadlineMs?: number}} config
+ *   allowPool?: boolean, sliceDeadlineMs?: number, signingKey?: import("node:crypto").KeyObject|null}} config
  */
 export function createWitnessServer({
   network, daemonUrl, allowOrigin = "*", operator = null, contact = null, metricsPublished = false,
   healthTtlMs = 5000, maxInflight = 4, fetchImpl = globalThis.fetch, timeoutMs = 8000,
   maxBodyBytes = MAX_BODY_BYTES, requestTimeoutMs = 10000, headersTimeoutMs = 10000,
-  allowGetBlock = false, allowPool = true, sliceDeadlineMs = 55000,
+  allowGetBlock = false, allowPool = true, sliceDeadlineMs = 55000, signingKey = null,
 } = {}) {
   if (!network) throw new Error("witness server: network is required");
   if (!daemonUrl) throw new Error("witness server: daemon URL is required");
+  let operatorKey = null;
+  if (signingKey) {
+    try { operatorKey = rawPublicKeyHex(signingKey); }
+    catch (error) { throw new Error("witness server: invalid signing key: " + String((error && error.message) || error)); }
+  }
   if (!Number.isInteger(maxInflight) || maxInflight < 1) throw new Error("witness server: maxInflight must be a positive integer");
   if (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1) throw new Error("witness server: requestTimeoutMs must be a positive integer");
   if (!Number.isInteger(headersTimeoutMs) || headersTimeoutMs < 1) throw new Error("witness server: headersTimeoutMs must be a positive integer");
@@ -229,7 +235,7 @@ export function createWitnessServer({
 
     if (req.method === "GET" && req.url === "/live") {
       return send(200, { ok: true, service: SERVICE, version: WITNESS_VERSION, network, grid: WITNESS_SLICE_BLOCKS,
-        features: { getBlock: allowGetBlock, pool: allowPool }, routes: ROUTES });
+        features: { getBlock: allowGetBlock, pool: allowPool, signed: operatorKey !== null }, routes: ROUTES });
     }
 
     if (req.method === "GET" && req.url === "/health") {
@@ -245,7 +251,7 @@ export function createWitnessServer({
       return send(200, {
         ok: true, service: SERVICE, protocol: PROTOCOL, version: WITNESS_VERSION, network,
         grid: WITNESS_SLICE_BLOCKS, operator: operator || null, contact: contact || null,
-        features: { getBlock: allowGetBlock, pool: allowPool },
+        operatorKey, features: { getBlock: allowGetBlock, pool: allowPool, signed: operatorKey !== null },
         uptimeSec: Math.round((Date.now() - startedAt) / 1000), startedAt: new Date(startedAt).toISOString(),
       });
     }
@@ -362,7 +368,7 @@ export function createWitnessServer({
       const tip = await readDaemonTip({ daemonUrl, network, fetchImpl, timeoutMs, signal: sliceSignal });
       const slice = await readWitnessSlice({ daemonUrl, network, ...sliceRequest, top: tip.top,
         topHash: tip.topBlockHash, fetchImpl, timeoutMs, signal: sliceSignal });
-      return send(200, slice);
+      return send(200, signingKey ? signWitnessSlice(slice, signingKey) : slice);
     } catch (error) {
       const answer = refusal(error);
       if (error && error.params && error.params.why === "body-too-large") {
