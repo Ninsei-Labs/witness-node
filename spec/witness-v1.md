@@ -125,7 +125,7 @@ GET  /metrics             Prometheus text, loopback only by default
 GET  /info                protocol and optional operator metadata
 POST /json_rpc            get_info; get_block only with WITNESS_ALLOW_GET_BLOCK=1
 POST /get_transaction_pool_hashes  on by default; WITNESS_ALLOW_POOL=0 turns it off
-POST /get_transactions    1 to 4096 txids
+POST /get_transactions    1 to 100 txids
 POST /v1/witness/slice
 ```
 
@@ -133,7 +133,7 @@ CORS is allowed for the browser SDK. `WITNESS_ALLOW_ORIGIN` narrows the origin; 
 witness.
 
 The SDK needs the witness tip and the transaction bodies of the slice it just received. The service proxies exactly
-those two reads to its daemon: `/json_rpc` accepts only `get_info` by default, and `/get_transactions` accepts 1 to 4096
+those two reads to its daemon: `/json_rpc` accepts only `get_info` by default, and `/get_transactions` accepts 1 to 100
 txids in one bounded list. The service is stateless, so it cannot tell whether a txid came from a slice answer. Neither
 route names an order, and neither turns the service into an arbitrary daemon proxy. `/get_transactions` applies the same
 readiness rule from the daemon answer: `untrusted: true` is `503 not-synchronized`, `status: "BUSY"` is `503 busy`, and
