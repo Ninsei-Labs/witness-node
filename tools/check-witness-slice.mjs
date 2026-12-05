@@ -192,8 +192,39 @@ try {
         && error.params.why === "response-too-large", "a chunked answer is capped without Content-Length");
     const chunkedOk = await callLimit(exact.length, chunked());
     check(chunkedOk.status === "OK", "a chunked answer at the limit is accepted");
-    check(DAEMON_RESPONSE_LIMITS.pool < DAEMON_RESPONSE_LIMITS.transactions,
+    check(DAEMON_RESPONSE_LIMITS.pool !== DAEMON_RESPONSE_LIMITS.transactions,
       "the pool and transaction routes have separate caps");
+  }
+
+  // THE ACTUAL TRANSACTION CAP. The small limit above proves the reader; this proves the published 2 MiB ceiling
+  // and its one-byte edge, for both a declared length and a chunked answer.
+  {
+    const txLimit = DAEMON_RESPONSE_LIMITS.transactions;
+    const base = JSON.stringify({ status: "OK", pad: "" });
+    const txText = JSON.stringify({ status: "OK", pad: "x".repeat(txLimit - base.length) });
+    const txBytes = new TextEncoder().encode(txText);
+    check(txBytes.length === txLimit, "the transaction fixture is exactly the published answer size");
+    const callTxLimit = (response) => daemonDirect("http://daemon.invalid", "/get_transactions",
+      {}, async () => response, 1000, null, txLimit);
+    const accepted = await callTxLimit(new Response(txText,
+      { headers: { "content-length": String(txBytes.length) } }));
+    check(accepted.status === "OK", "a transaction answer at the 2 MiB cap is accepted");
+    const txOverText = JSON.stringify({ status: "OK", pad: "x".repeat(txLimit + 1 - base.length) });
+    const txOverBytes = new TextEncoder().encode(txOverText);
+    for (const [label, make] of [
+      ["declared", () => new Response(txOverText, { headers: { "content-length": String(txOverBytes.length) } })],
+      ["chunked", () => new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(txOverBytes.slice(0, 17));
+          controller.enqueue(txOverBytes.slice(17));
+          controller.close();
+        },
+      }))],
+    ]) {
+      await assert.rejects(() => callTxLimit(make()),
+        (error) => error instanceof WitnessSliceError && error.code === "bad-daemon-answer"
+          && error.params.why === "response-too-large", "a transaction answer one byte over the cap is refused (" + label + ")");
+    }
   }
 
   const slice = await readWitnessSlice({ daemonUrl: daemon.url, network: "stagenet", slice: 5 });
@@ -517,14 +548,14 @@ try {
     check(txs.status === 200 && Array.isArray(txsBody.txs_as_json) && txsBody.txs_as_json.length === 1,
       "the witness proxies the slice's transactions");
 
-    const manyTxids = Array.from({ length: 4096 }, (_, i) => String(i).padStart(64, "0"));
+    const manyTxids = Array.from({ length: 100 }, (_, i) => String(i).padStart(64, "0"));
     const manyTxs = await fetch(base + "/get_transactions", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ txs_hashes: manyTxids, decode_as_json: true }),
     });
     const manyTxsBody = await manyTxs.json();
-    check(manyTxs.status === 200 && manyTxsBody.txs_as_json && manyTxsBody.txs_as_json.length === 4096,
-      "a legitimate 4096-txid answer fits the transaction response cap");
+    check(manyTxs.status === 200 && manyTxsBody.txs_as_json && manyTxsBody.txs_as_json.length === 100,
+      "a legitimate 100-txid answer fits the transaction response cap");
 
     daemonState.untrusted = true;
     const untrustedTx = await fetch(base + "/get_transactions", {
@@ -698,11 +729,11 @@ try {
     });
     check(emptyTxids.status === 400, "an empty txid list is refused");
 
-    const tooMany = Array.from({ length: 4097 }, () => TXID);
+    const tooMany = Array.from({ length: 101 }, () => TXID);
     const overCap = await fetch(base + "/get_transactions", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ txs_hashes: tooMany }),
     });
-    check(overCap.status === 400, "more than 4096 txids is refused");
+    check(overCap.status === 400, "more than 100 txids is refused");
 
     const oversizedProxy = await fetch(base + "/get_transactions", {
       method: "POST", headers: { "content-type": "application/json" },

@@ -58,7 +58,7 @@ The request body contains `txs_hashes`:
 {"txs_hashes": ["<64 hex>", "<64 hex>"]}
 ```
 
-- The list must contain 1 to 4096 entries.
+- The list must contain 1 to 100 entries, the SDK's largest transaction batch.
 - Each entry must be 64 hexadecimal characters. A single lowercase leading `0x` is accepted and removed before forwarding; an uppercase `0X` is not.
 - Other request fields are ignored and not forwarded. In particular, `decode_as_json`, `prune` and `split` are not passed through.
 - `decode_as_json: true` is always sent to the daemon. A caller that does not want decoded JSON cannot turn it off.
@@ -85,10 +85,10 @@ The request and response are defined in [`../spec/witness-v1.md`](../spec/witnes
 |---|---|
 | `/json_rpc`, `/get_transaction_pool_hashes`, `/v1/witness/slice` request body | 1 KiB |
 | `/get_transactions` request body | 512 KiB |
-| `txs_hashes` entries | 4096 |
+| `txs_hashes` entries | 100 |
 | daemon JSON, including `get_info` and `get_block` | 8 MiB |
 | daemon pool answer | 8 MiB |
-| daemon transactions answer | 64 MiB |
+| daemon transactions answer | 2 MiB |
 
 The witness checks a declared `Content-Length` before reading and also counts the bytes of a chunked answer. A daemon answer above its cap is `502 bad-daemon-answer` with `why: "response-too-large"`; the daemon slot is released.
 

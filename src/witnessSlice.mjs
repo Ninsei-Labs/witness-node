@@ -20,8 +20,10 @@ export const DAEMON_RESPONSE_LIMITS = Object.freeze({
   json: 8 * 1024 * 1024,
   // A busy mainnet pool can exceed 15k hashes (~1 MiB); 8 MiB leaves room for 120k.
   pool: 8 * 1024 * 1024,
-  // 4096 txids is the route cap; 16 KiB per decoded transaction is the planning ceiling.
-  transactions: 64 * 1024 * 1024,
+  // A 100-tx SDK batch with a 2 MiB answer is the supported transaction read. The route keeps the answer in
+  // memory while it checks the daemon status and returns it, so a larger ceiling would exceed the test stand's
+  // 128 MiB per-witness container budget. The SDK splits a larger block into batches of at most 100.
+  transactions: 2 * 1024 * 1024,
 });
 
 const HEX64 = /^[0-9a-f]{64}$/i;

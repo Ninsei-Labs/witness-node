@@ -18,7 +18,7 @@ GET  /metrics          loopback only unless WITNESS_METRICS_PUBLISH=1
 GET  /info
 POST /json_rpc          get_info; get_block only with WITNESS_ALLOW_GET_BLOCK=1
 POST /get_transaction_pool_hashes  on by default; WITNESS_ALLOW_POOL=0 turns it off
-POST /get_transactions  1 to 4096 txids
+POST /get_transactions  1 to 100 txids
 POST /v1/witness/slice  {version, network, grid, slice}
 ```
 
@@ -207,7 +207,7 @@ http {
 
         location = /get_transactions {
             limit_except POST OPTIONS { deny all; }
-            client_max_body_size 1m;  # the server caps the list at 4096 txids
+            client_max_body_size 1m;  # the server caps the list at 100 txids
             proxy_pass http://witness;
         }
 
@@ -264,6 +264,9 @@ bun run check:regtest
 
 - `check:slice` drives the reader and HTTP route, including the proxy routes, fixed-grid bounds, malformed
   answers, the partial tip slice, daemon readiness and idle-body timeouts.
+- `check:memory` runs the real witness entry point under the 128 MiB test-stand budget, with a 2 MiB
+  transaction answer and two overlapping reads. It also checks the 100-hash and 2 MiB boundaries and that a
+  capacity refusal leaves the admitted read and a later batch working.
 - `check:teeth` removes the `get_info` and `get_transactions` proxy routes and the pool guards, and proves each
   mutation changes the route answer or fails the HTTP call.
 - `check:workflows` checks the ready-for-review gate, the publish ancestry, CI, environment and pre-release gates,
@@ -286,7 +289,7 @@ bun run check:regtest
 - No private key, seed, wallet or order state is stored or accepted.
 - The service only reads a Monero daemon. It does not sign or send transactions.
 - The RPC surface is an explicit allowlist, documented in [`docs/RPC.md`](docs/RPC.md), not a generic daemon proxy.
-- `/json_rpc` is restricted to `get_info` by default. `/get_transactions` accepts 1 to 4096 64-hex txids.
+- `/json_rpc` is restricted to `get_info` by default. `/get_transactions` accepts 1 to 100 64-hex txids.
   `WITNESS_ALLOW_GET_BLOCK=1` adds exact-height `get_block` for a private recovery witness; do not enable it on the
   public slice endpoint. The global pool-hashes route is on by default and `WITNESS_ALLOW_POOL=0` turns it off.
 - CORS is configurable with `WITNESS_ALLOW_ORIGIN`. A public test witness can use `*`; a site can name its
@@ -301,6 +304,10 @@ Two instances under one operator are one opinion. A production arrival quorum ne
 A local test setup with three containers and one daemon is a protocol fixture, not an independence proof.
 
 ## Changelog
+
+### 0.3.2 (2026-12-05)
+
+- `/get_transactions` accepts up to 100 txids and caps the daemon answer at 2 MiB, keeping one admitted read inside the test stand's 128 MiB per-witness budget.
 
 ### 0.3.1 (2026-11-26)
 

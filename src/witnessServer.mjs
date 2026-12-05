@@ -21,7 +21,7 @@ const SERVICE = "Ninsei-Witness";
 const PROTOCOL = "witness-v1";
 const MAX_BODY_BYTES = 1024;
 const MAX_PROXY_BODY_BYTES = 512 * 1024;
-const MAX_TXIDS = 4096;
+const MAX_TXIDS = 100;
 const HEX64 = /^[0-9a-f]{64}$/i;
 const LOOPBACK = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/;
 
