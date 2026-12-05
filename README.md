@@ -307,6 +307,8 @@ A local test setup with three containers and one daemon is a protocol fixture, n
 
 ### 0.3.2 (2026-12-05)
 
+The package version and the compose pin are both `0.3.2`.
+
 - `/get_transactions` accepts up to 100 txids and caps the daemon answer at 2 MiB, keeping one admitted read inside the test stand's 128 MiB per-witness budget.
 
 ### 0.3.1 (2026-11-26)
