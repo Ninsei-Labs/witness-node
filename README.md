@@ -1,7 +1,8 @@
 # witness-node
 
-A read-only, fixed-slice Monero witness for the Ninsei arrival protocol. It has no wallet, no signing key, no
-order journal and no maker routes. It reads blocks from one Monero daemon. It serves a fixed 20-block slice to a
+A read-only, fixed-slice Monero witness for the Ninsei arrival protocol. It has no wallet and no order journal, and
+serves no maker routes. With `WITNESS_OPERATOR_KEY_FILE` set, it signs each slice checkpoint with its Ed25519
+operator key; without it, slices are unsigned. It reads blocks from one Monero daemon. It serves a fixed 20-block slice to a
 client that must not learn the order's exact start or payout height.
 
 ## Protocol
@@ -286,8 +287,10 @@ bun run check:regtest
 
 ## Security boundary
 
-- No private key, seed, wallet or order state is stored or accepted.
-- The service only reads a Monero daemon. It does not sign or send transactions.
+- No wallet, seed or order state is stored or accepted. `WITNESS_OPERATOR_KEY_FILE`, when set, is an Ed25519
+  operator key read to sign slice checkpoints; it is not part of the RPC surface.
+- The service only reads a Monero daemon. It does not sign or send Monero transactions; the optional operator key
+  signs only checkpoint envelopes.
 - The RPC surface is an explicit allowlist, documented in [`docs/RPC.md`](docs/RPC.md), not a generic daemon proxy.
 - `/json_rpc` is restricted to `get_info` by default. `/get_transactions` accepts 1 to 100 64-hex txids.
   `WITNESS_ALLOW_GET_BLOCK=1` adds exact-height `get_block` for a private recovery witness; do not enable it on the
