@@ -60,6 +60,16 @@ function factor(label, scalarLE) {
   return primitives.keccak256(buf);
 }
 
+function viewTagOf(derivation, index) {
+  const salt = new TextEncoder().encode("view_tag");
+  const suffix = scan.varint(index);
+  const buf = new Uint8Array(salt.length + derivation.length + suffix.length);
+  buf.set(salt, 0);
+  buf.set(derivation, salt.length);
+  buf.set(suffix, salt.length + derivation.length);
+  return scan.bytesToHex(primitives.keccak256(buf).slice(0, 1));
+}
+
 function fixture() {
   const spendPub = G.multiply(SPEND).toHex();
   const txPublicKey = G.multiply(R).toHex();
@@ -74,7 +84,7 @@ function fixture() {
     version: 2,
     unlock_time: 0,
     extra: [1, ...scan.hexToBytes(txPublicKey)],
-    vout: [{ amount: 0, target: { tagged_key: { key, view_tag: "00" } } }],
+    vout: [{ amount: 0, target: { tagged_key: { key, view_tag: viewTagOf(derivation, 0) } } }],
     rct_signatures: { type: 6, ecdhInfo: [{ amount: scan.bytesToHex(amountCipher) }], outPk: [outPk] },
   };
 }
