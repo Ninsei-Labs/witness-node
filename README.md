@@ -110,6 +110,7 @@ Requirements before exposing it:
 - keep `WITNESS_METRICS_PUBLISH` unset and do not proxy `/metrics` to the public;
 - set `WITNESS_ALLOW_ORIGIN` to the exact site origin when the site is known; `*` is the default for an independent witness;
 - keep `WITNESS_MAX_INFLIGHT` small (the default is `4`; one slice costs up to 20 block reads plus one tip read);
+- keep `WITNESS_MAX_TIP_AGE_SEC` at the chain's tolerance (default `900`); `/health` turns `stale` when the daemon tip is older;
 - put `witness.env` outside the repository with mode `0600`; it contains the daemon URL and is not committed.
 
 An example nginx configuration:
