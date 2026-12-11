@@ -283,7 +283,7 @@ bun run check:regtest
 - `check:interop` fetches a real witness answer and parses it with the SDK's `src/witness-slice.mjs`. It also runs
   one witness through the documented nginx route for the empty and non-empty pool, so Docker is required. Set
   `SDK_DIR` to the SDK checkout; CI checks out `Ninsei-Labs/sdk` at the pinned commit
-  `111a9a43dfdece4d84093943bea0e939cfb474c9` (0.66.x checkpoint-v2 patch).
+  `03250a2f1d086f97a944d61c12047721b7f53381` (0.66.x checkpoint-v2 patch).
 - `check:regtest` starts pinned `monerod` and `wallet-rpc` containers, mines 180 blocks, creates a real transaction,
   and checks the pool before and after confirmation, the non-empty block, slice, transactions and compatibility
   `get_block`. It requires Docker and does not use a public network.
