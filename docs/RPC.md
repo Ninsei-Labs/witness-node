@@ -103,7 +103,7 @@ The witness uses its own error shape, not a JSON-RPC `error` object:
 
 | Code | HTTP | Meaning |
 |---|---|---|
-| `bad-request` | 400 | malformed JSON, body too large, unsupported method, bad parameters or a bad txid list |
+| `bad-request` | 400 | malformed JSON, a body over its byte or frame limit, unsupported method, bad parameters or a bad txid list |
 | `method-not-allowed` | 405 | a known route received the wrong HTTP method; the answer carries `Allow` |
 | `unknown path` | 404 | the route is not in the registry; the answer carries `known` |
 | `daemon-unavailable` | 503 | the daemon did not answer or answered with a non-2xx HTTP status |
