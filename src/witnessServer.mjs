@@ -147,10 +147,10 @@ export function createWitnessServer({
       try {
         const tip = await readDaemonTip({ daemonUrl, network, fetchImpl, timeoutMs });
         const block = await readDaemonBlockTime({ daemonUrl, fetchImpl, timeoutMs });
-        // THE TIP TIME MUST BELONG TO THE SAME BLOCK THE TIP READ NAMED. A header for another height is a
-        // malformed answer, not a readiness result; refuse it rather than age one block and serve another.
-        if (block.height !== tip.top) {
-          throw new WitnessSliceError("bad-daemon-answer", { why: "tip-height-mismatch", got: block.height, want: tip.top });
+        // THE TIP TIME MUST BELONG TO THE SAME BLOCK THE TIP READ NAMED. A header for another height or a
+        // different hash at the same height is a malformed answer, not a readiness result.
+        if (block.height !== tip.top || (tip.topBlockHash && block.hash !== tip.topBlockHash)) {
+          throw new WitnessSliceError("bad-daemon-answer", { why: "tip-header-mismatch", got: block.hash, want: tip.topBlockHash });
         }
         const tipAgeSec = Math.max(0, Math.floor(Date.now() / 1000) - block.blockTime);
         const stale = tipAgeSec > maxTipAgeSec;
