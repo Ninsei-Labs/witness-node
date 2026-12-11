@@ -297,6 +297,7 @@ bun run check:regtest
 - The service only reads a Monero daemon. It does not sign or send Monero transactions; the optional operator key
   signs only checkpoint envelopes.
 - The RPC surface is an explicit allowlist, documented in [`docs/RPC.md`](docs/RPC.md), not a generic daemon proxy.
+- External security reports are indexed in [`docs/security/README.md`](docs/security/README.md).
 - `/json_rpc` is restricted to `get_info` by default. `/get_transactions` accepts 1 to 100 64-hex txids.
   `WITNESS_ALLOW_GET_BLOCK=1` adds exact-height `get_block` for a private recovery witness; do not enable it on the
   public slice endpoint. The global pool-hashes route is on by default and `WITNESS_ALLOW_POOL=0` turns it off.
