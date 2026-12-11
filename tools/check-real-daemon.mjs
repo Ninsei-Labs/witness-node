@@ -134,9 +134,24 @@ try {
   }
   assert.ok(balance.unlocked_balance > 1_000_000_000_000, "the mined wallet has an unlocked balance");
 
-  const transfer = await rpc(walletRpc, "transfer", {
+  const transferParams = {
     destinations: [{ amount: 1_000_000_000_000, address }], account_index: 0, priority: 0,
-  }, 180_000);
+  };
+  // THE WALLET RPC CAN LOSE ITS DAEMON LINK BETWEEN REFRESH AND TRANSFER ON A BUSY RUNNER. Both `-38 no connection`
+  // and `-4 Failed to get earliest fork height` are connection-shaped, not a transaction result; retry after a
+  // fresh refresh so a transient link does not fail the security gate. A real transfer error is rethrown.
+  let transfer = null;
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    try {
+      transfer = await rpc(walletRpc, "transfer", transferParams, 180_000);
+      break;
+    } catch (error) {
+      const transient = /no connection to daemon|earliest fork height/i.test(String(error && error.message));
+      if (!transient || attempt === 5) throw error;
+      await sleep(2000 * attempt);
+      await rpc(walletRpc, "refresh").catch(() => {});
+    }
+  }
   const txid = transfer.tx_hash;
   assert.match(txid, /^[0-9a-f]{64}$/i, "the wallet returned a txid");
 
