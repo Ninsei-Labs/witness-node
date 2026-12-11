@@ -15,6 +15,7 @@ import { createConnection } from "node:net";
 import { networkInterfaces } from "node:os";
 import { ROUTES, createWitnessServer, envBoolean, isLoopbackAddress, listenHostFromEnv, listenPortFromEnv } from "../src/witnessServer.mjs";
 import { witnessCheckpointMessage, witnessSliceRoot } from "../src/witnessCheckpoint.mjs";
+import { startFakeDaemon } from "./fake-monerod.mjs";
 import {
   DAEMON_RESPONSE_LIMITS, WITNESS_SLICE_BLOCKS, WitnessSliceError,
   assertWitnessSliceShape, daemonDirect, parseWitnessSliceRequest, readWitnessSlice, witnessSliceBounds,
@@ -71,6 +72,13 @@ const daemon = await new Promise((resolve) => {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { ...daemonState,
           top_block_hash: daemonState.top_block_hash ?? hash(daemonState.height - 1) } }));
+      }
+      if (body.method === "get_last_block_header") {
+        const height = daemonState.height - 1;
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {
+          block_header: { height, hash: hash(height), timestamp: Math.floor(Date.now() / 1000) },
+        } }));
       }
       if (body.method !== "get_block" && !Array.isArray(body.txs_hashes)) {
         res.writeHead(400, { "content-type": "application/json" });
@@ -134,6 +142,8 @@ try {
   }
   assert.throws(() => envBoolean("WITNESS_ALLOW_POOL", ""), /WITNESS_ALLOW_POOL must be one of/,
     "an empty boolean is refused");
+  assert.throws(() => createWitnessServer({ network: "stagenet", daemonUrl: "http://127.0.0.1:1", maxTipAgeSec: 0 }),
+    /maxTipAgeSec/, "a non-positive tip-age limit is refused");
   check(isLoopbackAddress("127.0.0.1") && isLoopbackAddress("::1") && isLoopbackAddress("::ffff:127.0.0.1"),
     "the metrics guard recognises loopback forms");
   check(!isLoopbackAddress("203.0.113.7") && !isLoopbackAddress(""), "the metrics guard does not treat remote callers as loopback");
@@ -410,11 +420,35 @@ try {
     const health = await fetch(base + "/health");
     const healthBody = await health.json();
     check(health.status === 200 && healthBody.status === "ready", "readiness passes on a matching daemon");
-    check(healthBody.checks.daemon === "ok" && healthBody.checks.network === "ok",
-      "readiness names the daemon and network checks");
+    check(healthBody.checks.daemon === "ok" && healthBody.checks.network === "ok" && healthBody.checks.tip === "ok",
+      "readiness names the daemon, network and tip checks");
+    check(Number.isInteger(healthBody.blockTime) && healthBody.tipAgeSec >= 0
+      && healthBody.maxTipAgeSec === 900, "readiness carries the tip block time, its age and the configured limit");
 
-    // EIGHT SCRAPES, ONE DAEMON PROBE. Health and metrics share the in-flight promise; the first get_info is held
-    // so every caller arrives while the same probe is open.
+    // A SYNCHRONIZED DAEMON CAN STOP RECEIVING BLOCKS. Its `get_info` stays ready, so readiness must read the
+    // tip block timestamp: an old tip is a named stale check, not a ready answer.
+    {
+      const staleDaemon = await startFakeDaemon({ state: { height: 120, blockTime: 1_700_000_000 } });
+      const staleServer = createWitnessServer({
+        network: "stagenet", daemonUrl: staleDaemon.url, healthTtlMs: 0, maxTipAgeSec: 60,
+      });
+      await new Promise((resolve) => staleServer.listen(0, "127.0.0.1", resolve));
+      try {
+        const staleBase = "http://127.0.0.1:" + staleServer.address().port;
+        const stale = await fetch(staleBase + "/health");
+        const staleBody = await stale.json();
+        check(stale.status === 503 && staleBody.status === "not-ready" && staleBody.checks.tip === "stale"
+          && staleBody.tipAgeSec > 60, "a frozen tip turns readiness stale and carries its age");
+        const live = await fetch(staleBase + "/live");
+        check(live.status === 200, "liveness still answers while readiness is stale");
+      } finally {
+        await close(staleServer);
+        await staleDaemon.close();
+      }
+    }
+
+    // EIGHT SCRAPES, ONE HEALTH PROBE. Health and metrics share the in-flight promise; the first get_info is
+    // held so every caller arrives while the same probe is open.
     {
       let started, release;
       const startedP = new Promise((resolve) => { started = resolve; });
@@ -517,6 +551,8 @@ try {
       "metrics answer in Prometheus text format");
     check(metricsBody.includes("ninsei_witness_up 1") && metricsBody.includes("ninsei_witness_health_up 1"),
       "metrics report process and readiness state");
+    check(metricsBody.includes("ninsei_witness_tip_age_seconds ") && metricsBody.includes("ninsei_witness_block_time_seconds "),
+      "metrics carry the tip age and its block time");
     check(metricsBody.includes('ninsei_witness_info{network="stagenet",operator="Local Operator"'),
       "metrics expose the witness identity");
     check(metricsBody.includes('route="/health"'), "metrics count requests by route");

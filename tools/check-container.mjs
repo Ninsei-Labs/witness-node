@@ -89,6 +89,8 @@ try {
   assert.equal(health.body.status, "ready");
   assert.equal(health.body.checks.daemon, "ok");
   assert.equal(health.body.checks.network, "ok");
+  assert.equal(health.body.checks.tip, "ok");
+  assert.ok(Number.isInteger(health.body.blockTime) && health.body.tipAgeSec >= 0);
 
   const live = await json(base + "/live");
   assert.ok(live.body.routes.includes("/v1/witness/slice"));

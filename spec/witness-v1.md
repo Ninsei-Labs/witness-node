@@ -120,7 +120,7 @@ The endpoint is read-only and has no wallet, key, order journal or maker route. 
 
 ```text
 GET  /live                liveness
-GET  /health              readiness (daemon + network)
+GET  /health              readiness (daemon + network + tip age)
 GET  /metrics             Prometheus text, loopback only by default
 GET  /info                protocol and optional operator metadata
 POST /json_rpc            get_info; get_block only with WITNESS_ALLOW_GET_BLOCK=1
@@ -153,8 +153,11 @@ exact-height reads.
 `GET /live` is true as soon as the process answers. It does not touch the daemon.
 
 `GET /health` is readiness. It probes the daemon's `get_info` and requires `synchronized: true`, `busy_syncing: false`,
-`untrusted: false`, `status: "OK"` and a matching `nettype`. It returns `200` with `checks: {daemon, network}` when
-ready, or `503` when any of those checks fails. The answer never contains the daemon URL. The probe is cached for
+`untrusted: false`, `status: "OK"` and a matching `nettype`; it then reads `get_last_block_header` for the tip's
+block timestamp and requires its height to match the tip. It returns `200` with
+`checks: {daemon, network, tip}` when ready, or `503` when any of those checks fails. The answer carries `blockTime`,
+`tipAgeSec` and `maxTipAgeSec`; a tip older than `WITNESS_MAX_TIP_AGE_SEC` (default `900`) is `503` with
+`checks.tip: "stale"`. The answer never contains the daemon URL. The probe is cached for
 `WITNESS_HEALTH_TTL_MS` (default `5000`) so a scrape loop cannot turn into a daemon request loop.
 
 A deployment may publish `/health` through the public proxy so a client can avoid a syncing witness. It is a cached
@@ -204,6 +207,7 @@ Optional settings:
 | `WITNESS_ALLOW_GET_BLOCK` | unset | `1` adds the narrow exact-height `get_block` compatibility method |
 | `WITNESS_ALLOW_POOL` | `1` | `0` turns off the global pool-hashes route |
 | `WITNESS_HEALTH_TTL_MS` | `5000` | readiness probe cache |
+| `WITNESS_MAX_TIP_AGE_SEC` | `900` | maximum age of the daemon tip block before readiness is `stale` |
 | `WITNESS_MAX_INFLIGHT` | `4` | concurrent daemon-backed requests; excess requests get `503 busy` |
 | `WITNESS_REQUEST_TIMEOUT_MS` | `10000` | request and header deadline in milliseconds |
 | `WITNESS_SLICE_DEADLINE_MS` | `55000` | total slice deadline; below the documented 60 s proxy read timeout |
