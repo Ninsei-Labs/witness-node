@@ -443,6 +443,13 @@ try {
     check(chunked.status === 200 && JSON.parse(chunked.body).result.height === 120,
       "a request delivered in many small frames is read and answered");
 
+    // THE FRAME COUNT IS BOUNDED TOO. A client can split a small body into arbitrarily many frames; without a
+    // piece ceiling the old chunks[] path retained one live object per frame even though every byte passed.
+    const manyFramesBody = JSON.stringify({ txs_hashes: [TXID], pad: "x".repeat(5000) });
+    const manyFrames = await chunkedPost(base, "/get_transactions", manyFramesBody);
+    check(manyFrames.status === 400 && JSON.parse(manyFrames.body).params.why === "body-too-many-parts",
+      "a body split into too many frames is refused before it can retain one object per frame");
+
     const health = await fetch(base + "/health");
     const healthBody = await health.json();
     check(health.status === 200 && healthBody.status === "ready", "readiness passes on a matching daemon");
