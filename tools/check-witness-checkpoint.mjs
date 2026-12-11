@@ -4,11 +4,18 @@
 // The test builds a slice from fixed blocks, signs it with a fresh Ed25519 operator key and verifies the exact
 // canonical bytes. Every tampered field must fail; a changed slice must produce a different root.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import {
   WITNESS_CHECKPOINT_DOMAIN, rawPublicKeyHex, signWitnessSlice, witnessCheckpointMessage, witnessSliceRoot,
 } from "../src/witnessCheckpoint.mjs";
 import { createWitnessServer } from "../src/witnessServer.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const problems = [];
 const check = (condition, message) => { if (condition) console.log("  ok    " + message); else problems.push(message); };
@@ -78,6 +85,25 @@ console.log("=== 4) A PARTIAL SLICE SIGNS ITS ACTUAL TIP ===");
     "the partial checkpoint names the actual tip");
   check(verify(null, Buffer.from(message, "utf8"), publicKey, Buffer.from(signedPartial.checkpoint.signature, "hex")),
     "the partial checkpoint signature verifies");
+}
+
+console.log("=== 5) SIGNING REQUIRES AN AUTHENTICATED DAEMON CHANNEL ===");
+{
+  const dir = mkdtempSync(join(tmpdir(), "witness-signing-"));
+  const keyPath = join(dir, "operator.pem");
+  writeFileSync(keyPath, keys.privateKey.export({ type: "pkcs8", format: "pem" }), "utf8");
+  const env = { ...process.env, WITNESS_XMR_DAEMON: "http://192.0.2.1:18081",
+    WITNESS_OPERATOR_KEY_FILE: keyPath, WITNESS_NETWORK: "stagenet", WITNESS_DEFAULT_PORT: "0" };
+  delete env.WITNESS_DAEMON_ALLOW_REMOTE_SIGNING;
+  try {
+    const result = spawnSync(process.execPath, ["witness-server.mjs"], {
+      cwd: ROOT, env, encoding: "utf8", timeout: 5000,
+    });
+    check(result.status === 1 && /WITNESS_DAEMON_ALLOW_REMOTE_SIGNING/.test(String(result.stderr || "")),
+      "signing mode refuses an unauthenticated remote daemon unless explicitly acknowledged");
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 }
 
 console.log("");

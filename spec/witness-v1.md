@@ -101,6 +101,11 @@ A key rotation is a restart with a new key file. Clients update the pin; an answ
 after the pin changes. The key file contains a secret: keep it outside the image, readable only by the service user,
 and never put it in `WITNESS_OPERATOR`, `/info` or logs.
 
+Signing is an attestation over data read from the daemon channel. The service therefore refuses to start with a
+signing key when `WITNESS_XMR_DAEMON` is a remote plain-HTTP URL; a loopback daemon or an `https://` daemon is the
+authenticated shape. `WITNESS_DAEMON_ALLOW_REMOTE_SIGNING=1` is the explicit acknowledgment for a deployment that
+accepts the exposure.
+
 ```sh
 openssl genpkey -algorithm Ed25519 -out /etc/ninsei/witness-operator.pem
 chmod 600 /etc/ninsei/witness-operator.pem

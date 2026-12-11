@@ -294,6 +294,8 @@ bun run check:regtest
 
 - No wallet, seed or order state is stored or accepted. `WITNESS_OPERATOR_KEY_FILE`, when set, is an Ed25519
   operator key read to sign slice checkpoints; it is not part of the RPC surface.
+- Signing requires an authenticated daemon channel: the service refuses a remote plain-HTTP `WITNESS_XMR_DAEMON`
+  unless `WITNESS_DAEMON_ALLOW_REMOTE_SIGNING=1` explicitly acknowledges the exposure.
 - The service only reads a Monero daemon. It does not sign or send Monero transactions; the optional operator key
   signs only checkpoint envelopes.
 - The RPC surface is an explicit allowlist, documented in [`docs/RPC.md`](docs/RPC.md), not a generic daemon proxy.

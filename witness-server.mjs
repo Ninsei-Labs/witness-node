@@ -15,6 +15,8 @@
 //   WITNESS_METRICS_PUBLISH  1/true/yes/on exposes /metrics beyond loopback
 //   WITNESS_ALLOW_GET_BLOCK  1/true/yes/on adds the narrow exact-height get_block compatibility method
 //   WITNESS_ALLOW_POOL       0 turns off the global pool-hashes route (default: on)
+//   WITNESS_OPERATOR_KEY_FILE  optional Ed25519 PKCS#8 PEM key; signs slice checkpoints
+//   WITNESS_DAEMON_ALLOW_REMOTE_SIGNING  1/true/yes/on acknowledges signing through a remote plain-HTTP daemon
 //   WITNESS_HEALTH_TTL_MS    readiness probe cache (default: 5000)
 //   WITNESS_MAX_TIP_AGE_SEC  readiness limit for the age of the daemon tip block (default: 900)
 //   WITNESS_MAX_INFLIGHT     concurrent daemon-backed requests (default: 4)
@@ -87,12 +89,29 @@ function boolEnv(name, fallback) {
 const metricsPublished = boolEnv("WITNESS_METRICS_PUBLISH", false);
 const allowGetBlock = boolEnv("WITNESS_ALLOW_GET_BLOCK", false);
 const allowPool = boolEnv("WITNESS_ALLOW_POOL", true);
+const allowRemoteSigning = boolEnv("WITNESS_DAEMON_ALLOW_REMOTE_SIGNING", false);
 let signingKey = null;
 const keyFile = String(envValue("WITNESS_OPERATOR_KEY_FILE") || "").trim();
 if (keyFile) {
   try { signingKey = createPrivateKey(readFileSync(keyFile, "utf8")); }
   catch (error) {
     console.error("witness: WITNESS_OPERATOR_KEY_FILE could not be read: " + String((error && error.message) || error));
+    process.exit(1);
+  }
+}
+
+// THE SIGNING MODE IS AN ATTESTATION, NOT A RELAY. A checkpoint signs fields that come from the daemon channel;
+// an unauthenticated remote plain-HTTP hop would turn the operator key into a signing oracle. Loopback and HTTPS
+// are the authenticated shapes; a remote plain-HTTP daemon needs the explicit acknowledgment below.
+if (signingKey && !allowRemoteSigning) {
+  let hop = null;
+  try { hop = new URL(daemonUrl); } catch { hop = null; }
+  const loopback = hop && ["127.0.0.1", "localhost", "[::1]", "::1"].includes(hop.hostname);
+  const authenticated = hop && (hop.protocol === "https:" || loopback);
+  if (!authenticated) {
+    console.error("witness: WITNESS_OPERATOR_KEY_FILE needs a loopback or https:// WITNESS_XMR_DAEMON; "
+      + "an unauthenticated remote hop turns the operator key into a signing oracle "
+      + "(set WITNESS_DAEMON_ALLOW_REMOTE_SIGNING=1 to acknowledge and continue)");
     process.exit(1);
   }
 }
