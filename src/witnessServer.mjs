@@ -371,7 +371,9 @@ export function createWitnessServer({
         if (!Array.isArray(poolHashes) || poolHashes.some((txid) => !HEX64.test(String(txid || "").replace(/^0x/, "")))) {
           throw new WitnessSliceError("bad-daemon-answer", { why: "bad-pool-hashes" });
         }
-        return send(200, { ...answer, tx_hashes: poolHashes });
+        // ONLY THE FIELDS THE POOL ANSWER PROMISES. Extra daemon fields are attacker-chosen parse and
+        // relay amplification; a real monerod pool answer is {status, tx_hashes}.
+        return send(200, { status: String(answer.status), tx_hashes: poolHashes });
       }
       if (req.method === "POST" && req.url === "/get_transactions") {
         const body = await readJson(req, MAX_PROXY_BODY_BYTES);

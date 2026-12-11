@@ -18,8 +18,13 @@ export const WITNESS_SLICE_BLOCKS = 20;
 // sends a huge pool or transaction answer: the bytes are buffered here before they are parsed or relayed.
 export const DAEMON_RESPONSE_LIMITS = Object.freeze({
   json: 8 * 1024 * 1024,
-  // A busy mainnet pool can exceed 15k hashes (~1 MiB); 8 MiB leaves room for 120k.
-  pool: 8 * 1024 * 1024,
+  // A real get_info answer is a few KiB of scalars. The tip read happens on every readiness and proxy
+  // request; a separate ceiling keeps a hostile daemon from turning each one into an 8 MiB parse graph.
+  tip: 64 * 1024,
+  // A busy mainnet pool can exceed 15k hashes (~1 MiB); 2 MiB still leaves room for ~30k. The pool
+  // route buffers, parses and relays the whole answer, so a larger ceiling would exceed the test
+  // stand's 128 MiB per-witness budget under the default in-flight ceiling.
+  pool: 2 * 1024 * 1024,
   // A 100-tx SDK batch with a 2 MiB answer is the supported transaction read. The route keeps the answer in
   // memory while it checks the daemon status and returns it, so a larger ceiling would exceed the test stand's
   // 128 MiB per-witness container budget. The SDK splits a larger block into batches of at most 100.
@@ -183,7 +188,7 @@ export async function daemonJsonRpc(daemonUrl, method, params = {}, fetchImpl = 
  * read. `height` is the next block monerod will mine; the reachable top is one lower.
  */
 export async function readDaemonTip({ daemonUrl, network, fetchImpl = globalThis.fetch, timeoutMs = 8000, signal = null } = {}) {
-  const info = await daemonJsonRpc(daemonUrl, "get_info", {}, fetchImpl, timeoutMs, signal);
+  const info = await daemonJsonRpc(daemonUrl, "get_info", {}, fetchImpl, timeoutMs, signal, DAEMON_RESPONSE_LIMITS.tip);
   const height = Number(info && info.height);
   if (!Number.isSafeInteger(height) || height < 0) {
     throw new WitnessSliceError("bad-daemon-answer", { why: "no-height" });
@@ -208,7 +213,7 @@ export async function readDaemonTip({ daemonUrl, network, fetchImpl = globalThis
  * and a readiness answer without this field cannot tell a frozen tip from a current one.
  */
 export async function readDaemonBlockTime({ daemonUrl, fetchImpl = globalThis.fetch, timeoutMs = 8000, signal = null } = {}) {
-  const answer = await daemonJsonRpc(daemonUrl, "get_last_block_header", {}, fetchImpl, timeoutMs, signal);
+  const answer = await daemonJsonRpc(daemonUrl, "get_last_block_header", {}, fetchImpl, timeoutMs, signal, DAEMON_RESPONSE_LIMITS.tip);
   const header = answer && answer.block_header;
   const height = Number(header && header.height);
   const blockTime = Number(header && header.timestamp);

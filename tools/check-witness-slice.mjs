@@ -18,7 +18,7 @@ import { witnessCheckpointMessage, witnessSliceRoot } from "../src/witnessCheckp
 import { startFakeDaemon } from "./fake-monerod.mjs";
 import {
   DAEMON_RESPONSE_LIMITS, WITNESS_SLICE_BLOCKS, WitnessSliceError,
-  assertWitnessSliceShape, daemonDirect, parseWitnessSliceRequest, readWitnessSlice, witnessSliceBounds,
+  assertWitnessSliceShape, daemonDirect, parseWitnessSliceRequest, readDaemonTip, readWitnessSlice, witnessSliceBounds,
 } from "../src/witnessSlice.mjs";
 
 const problems = [];
@@ -202,8 +202,9 @@ try {
         && error.params.why === "response-too-large", "a chunked answer is capped without Content-Length");
     const chunkedOk = await callLimit(exact.length, chunked());
     check(chunkedOk.status === "OK", "a chunked answer at the limit is accepted");
-    check(DAEMON_RESPONSE_LIMITS.pool !== DAEMON_RESPONSE_LIMITS.transactions,
-      "the pool and transaction routes have separate caps");
+    check(DAEMON_RESPONSE_LIMITS.tip === 64 * 1024 && DAEMON_RESPONSE_LIMITS.pool === 2 * 1024 * 1024
+      && DAEMON_RESPONSE_LIMITS.transactions === 2 * 1024 * 1024,
+      "the tip, pool and transaction routes have explicit caps");
   }
 
   // THE ACTUAL TRANSACTION CAP. The small limit above proves the reader; this proves the published 2 MiB ceiling
@@ -235,6 +236,17 @@ try {
         (error) => error instanceof WitnessSliceError && error.code === "bad-daemon-answer"
           && error.params.why === "response-too-large", "a transaction answer one byte over the cap is refused (" + label + ")");
     }
+  }
+
+  // THE TIP READ HAS ITS OWN CAP. `get_info` is a few KiB of scalars; an oversized answer must not become an
+  // 8 MiB parse graph on every readiness or proxy request.
+  {
+    const tipText = JSON.stringify({ result: { height: 120, synchronized: true, status: "OK", nettype: "stagenet",
+      top_block_hash: hash(119), pad: "x".repeat(DAEMON_RESPONSE_LIMITS.tip) } });
+    await assert.rejects(() => readDaemonTip({ daemonUrl: "http://daemon.invalid", network: "stagenet",
+      fetchImpl: async () => new Response(tipText), timeoutMs: 1000 }),
+    (error) => error instanceof WitnessSliceError && error.code === "bad-daemon-answer"
+      && error.params.why === "response-too-large", "the tip read refuses an answer over its own cap");
   }
 
   const slice = await readWitnessSlice({ daemonUrl: daemon.url, network: "stagenet", slice: 5 });
@@ -745,6 +757,8 @@ try {
     const poolFilledBody = await poolFilled.json();
     check(poolFilled.status === 200 && poolFilledBody.tx_hashes.length === 1 && poolFilledBody.tx_hashes[0] === TXID,
       "a non-empty pool returns its hashes");
+    check(!("credits" in poolFilledBody) && !("top_hash" in poolFilledBody) && !("untrusted" in poolFilledBody),
+      "the pool route relays only the promised status and tx_hashes");
     const poolMetrics = await fetch(base + "/metrics");
     const poolMetricsBody = await poolMetrics.text();
     check(poolMetricsBody.includes('route="/get_transaction_pool_hashes"'),

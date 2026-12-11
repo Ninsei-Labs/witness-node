@@ -73,6 +73,7 @@ The request body must be exactly `{}`. Any field is refused.
 - The witness reads the daemon tip first and applies the same readiness rule as the slice.
 - A real `monerod` omits `tx_hashes` when the pool is empty. The witness turns that shape into `"tx_hashes": []`; it does not treat it as an error.
 - A non-empty list is validated as 64-hex values, with an optional lowercase leading `0x`, and is returned in the daemon's order. The values are not rewritten; an empty pool is the only shape the witness changes.
+- The response carries only `status` and `tx_hashes`; other daemon fields are dropped instead of being parsed and relayed.
 - `untrusted: true` or a non-`OK` status is `502 bad-daemon-answer`. Unlike `/get_transactions`, an untrusted pool is not reported as `not-synchronized`.
 
 ## `/v1/witness/slice`
@@ -87,7 +88,8 @@ The request and response are defined in [`../spec/witness-v1.md`](../spec/witnes
 | `/get_transactions` request body | 512 KiB |
 | `txs_hashes` entries | 100 |
 | daemon JSON, including `get_info` and `get_block` | 8 MiB |
-| daemon pool answer | 8 MiB |
+| daemon `get_info` (tip read) answer | 64 KiB |
+| daemon pool answer | 2 MiB |
 | daemon transactions answer | 2 MiB |
 
 The witness checks a declared `Content-Length` before reading and also counts the bytes of a chunked answer. A daemon answer above its cap is `502 bad-daemon-answer` with `why: "response-too-large"`; the daemon slot is released.
