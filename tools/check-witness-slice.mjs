@@ -17,8 +17,8 @@ import { ROUTES, createWitnessServer, envBoolean, isLoopbackAddress, listenHostF
 import { witnessCheckpointMessage, witnessSliceRoot } from "../src/witnessCheckpoint.mjs";
 import { startFakeDaemon } from "./fake-monerod.mjs";
 import {
-  DAEMON_RESPONSE_LIMITS, WITNESS_SLICE_BLOCKS, WitnessSliceError,
-  assertWitnessSliceShape, daemonDirect, parseWitnessSliceRequest, readWitnessSlice, witnessSliceBounds,
+  DAEMON_RESPONSE_LIMITS, MAX_BLOCK_TXES, WITNESS_SLICE_BLOCKS, WitnessSliceError,
+  assertWitnessSliceShape, daemonDirect, parseWitnessSliceRequest, readGetBlockCompat, readWitnessSlice, witnessSliceBounds,
 } from "../src/witnessSlice.mjs";
 
 const problems = [];
@@ -325,6 +325,27 @@ try {
   await rejects(() => readWitnessSlice({ daemonUrl: "http://127.0.0.1:1", network: "stagenet", slice: 5, top: 119,
     fetchImpl: missingTxHashes, timeoutMs: 50 }), "bad-daemon-answer",
   "a daemon answer without tx_hashes or num_txes is refused");
+
+  const blockWithTxes = (numTxes, txids = []) => new Response(JSON.stringify({
+    jsonrpc: "2.0", id: "witness", result: {
+      block_header: { height: 100, hash: hash(100), prev_hash: hash(99), num_txes: numTxes },
+      tx_hashes: txids,
+    },
+  }), { headers: { "content-type": "application/json" } });
+  const tooManyTxes = async () => blockWithTxes(MAX_BLOCK_TXES + 1);
+  await assert.rejects(() => readWitnessSlice({ daemonUrl: "http://127.0.0.1:1", network: "stagenet", slice: 5,
+    top: 119, fetchImpl: tooManyTxes, timeoutMs: 50 }),
+  (error) => error instanceof WitnessSliceError && error.code === "bad-daemon-answer"
+    && error.params.why === "too-many-txes", "the slice route refuses a block over the transaction ceiling");
+  await assert.rejects(() => readGetBlockCompat({ daemonUrl: "http://127.0.0.1:1", height: 100,
+    fetchImpl: tooManyTxes, timeoutMs: 50 }),
+  (error) => error instanceof WitnessSliceError && error.code === "bad-daemon-answer"
+    && error.params.why === "too-many-txes", "the compatibility route refuses a block over the transaction ceiling");
+  const atCeiling = Array.from({ length: MAX_BLOCK_TXES }, (_, i) => hash(i));
+  const atCeilingFetch = async () => blockWithTxes(MAX_BLOCK_TXES, atCeiling);
+  const accepted = await readGetBlockCompat({ daemonUrl: "http://127.0.0.1:1", height: 100,
+    fetchImpl: atCeilingFetch, timeoutMs: 50 });
+  check(accepted.tx_hashes.length === MAX_BLOCK_TXES, "a block at the transaction ceiling is accepted");
 
   const missingTxHashesWithTxes = async () => ({
     ok: true,
