@@ -60,6 +60,16 @@ function factor(label, scalarLE) {
   return primitives.keccak256(buf);
 }
 
+function viewTagOf(derivation, index) {
+  const salt = new TextEncoder().encode("view_tag");
+  const suffix = scan.varint(index);
+  const buf = new Uint8Array(salt.length + derivation.length + suffix.length);
+  buf.set(salt, 0);
+  buf.set(derivation, salt.length);
+  buf.set(suffix, salt.length + derivation.length);
+  return scan.bytesToHex(primitives.keccak256(buf).slice(0, 1));
+}
+
 function fixture() {
   const spendPub = G.multiply(SPEND).toHex();
   const txPublicKey = G.multiply(R).toHex();
@@ -74,7 +84,7 @@ function fixture() {
     version: 2,
     unlock_time: 0,
     extra: [1, ...scan.hexToBytes(txPublicKey)],
-    vout: [{ amount: 0, target: { tagged_key: { key, view_tag: "00" } } }],
+    vout: [{ amount: 0, target: { tagged_key: { key, view_tag: viewTagOf(derivation, 0) } } }],
     rct_signatures: { type: 6, ecdhInfo: [{ amount: scan.bytesToHex(amountCipher) }], outPk: [outPk] },
   };
 }
@@ -161,22 +171,29 @@ async function exposeThroughNginx(witness) {
   throw new Error("nginx did not start for " + witness.operator);
 }
 
-async function shadow(exact, witnesses) {
+async function shadow(exacts, witnesses) {
   return arrival.verifyArrivalShadow({
-    nodes: [{ url: exact.url, operator: "A" }, { url: exact.url, operator: "B" }],
+    nodes: exacts.map((exact, index) => ({ url: exact.url, operator: "A" + (index + 1) })),
     witnessNodes: witnesses.map((witness) => ({ url: witness.url, operator: witness.operator, protocol: "witness-v1" })),
     address, viewSecret: VIEW, spendPub, expectedAtomic: AMOUNT, minConfirmations: 1, fromHeight: 100,
   });
 }
 
+async function exactPair(options) {
+  const first = await startFakeDaemon(options);
+  const second = await startFakeDaemon(options);
+  servers.push(first, second);
+  return [first, second];
+}
+
 const servers = [];
 try {
-  const paidDaemon = await startFakeDaemon({ host: "127.0.0.1", state: { height: 120 }, txJson: tx });
+  const [paidDaemon, paidDaemonB] = await exactPair({ host: "127.0.0.1", state: { height: 120 }, txJson: tx });
   const paidWitnesses = [await witnessFor(paidDaemon, "W1"), await witnessFor(paidDaemon, "W2")];
   paidWitnesses[0].url = await exposeThroughNginx(paidWitnesses[0]);
-  servers.push(paidDaemon, ...paidWitnesses);
+  servers.push(...paidWitnesses);
 
-  const paid = await shadow(paidDaemon, paidWitnesses);
+  const paid = await shadow([paidDaemon, paidDaemonB], paidWitnesses);
   assert.equal(paid.exact.state, "arrived", show(paid.exact));
   assert.equal(paid.exact.txid, TXID);
   assert.equal(paid.exact.amountAtomic, String(AMOUNT));
@@ -186,12 +203,12 @@ try {
   assert.deepEqual(paid.problems, []);
   assert.equal(paid.agrees, true, show(paid.problems));
 
-  const emptyDaemon = await startFakeDaemon({ host: "127.0.0.1", state: { height: 120 }, payout: false });
+  const [emptyDaemon, emptyDaemonB] = await exactPair({ host: "127.0.0.1", state: { height: 120 }, payout: false });
   const emptyWitnesses = [await witnessFor(emptyDaemon, "W1"), await witnessFor(emptyDaemon, "W2")];
   emptyWitnesses[0].url = await exposeThroughNginx(emptyWitnesses[0]);
-  servers.push(emptyDaemon, ...emptyWitnesses);
+  servers.push(...emptyWitnesses);
 
-  const absent = await shadow(emptyDaemon, emptyWitnesses);
+  const absent = await shadow([emptyDaemon, emptyDaemonB], emptyWitnesses);
   assert.equal(absent.exact.absent, true, show(absent.exact));
   assert.equal(absent.witness.completed, true, show(absent.witness));
   assert.deepEqual(absent.problems, []);
@@ -199,14 +216,14 @@ try {
 
   // THE POOL IS A SEPARATE WIRE READ. A transaction that is only in the mempool must be named by the SDK, while
   // the block walk still reports no arrival. This covers the non-empty pool side of the pool-aware SDK pin.
-  const poolDaemon = await startFakeDaemon({
+  const [poolDaemon, poolDaemonB] = await exactPair({
     host: "127.0.0.1", state: { height: 120, poolHashes: [TXID] }, payout: false, txJson: tx,
   });
   const poolWitnesses = [await witnessFor(poolDaemon, "W1"), await witnessFor(poolDaemon, "W2")];
   poolWitnesses[0].url = await exposeThroughNginx(poolWitnesses[0]);
-  servers.push(poolDaemon, ...poolWitnesses);
+  servers.push(...poolWitnesses);
 
-  const pooled = await shadow(poolDaemon, poolWitnesses);
+  const pooled = await shadow([poolDaemon, poolDaemonB], poolWitnesses);
   assert.equal(pooled.exact.state, "pool", show(pooled.exact));
   assert.equal(pooled.exact.txid, TXID, show(pooled.exact));
   assert.equal(pooled.exact.confirmations, 0, show(pooled.exact));
