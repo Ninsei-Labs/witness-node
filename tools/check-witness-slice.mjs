@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { request as httpRequest } from "node:http";
 import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import { createConnection } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -111,6 +112,24 @@ const daemon = await new Promise((resolve) => {
 });
 
 const close = (server) => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); });
+
+function chunkedPost(base, path, text) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(base + path);
+    const req = httpRequest({
+      hostname: url.hostname, port: url.port, path: url.pathname, method: "POST",
+      headers: { "content-type": "application/json" },
+    }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { body += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, body }));
+    });
+    req.on("error", reject);
+    for (const piece of text) req.write(piece);
+    req.end();
+  });
+}
 
 try {
   const bounds = witnessSliceBounds(5);
@@ -416,6 +435,13 @@ try {
       "the proxied tip carries the readiness fields the client checks");
     check(!("version" in infoBody.result) && !("peers" in infoBody.result) && !("bootstrap" in infoBody.result),
       "the proxied tip does not publish the daemon's version, peers or bootstrap address");
+
+    // A CLIENT OWNS THE BODY'S FRAMING. A valid request split into many one-byte frames must be copied into the
+    // one bounded buffer, not retained as one live object per frame; the answer still has to parse.
+    const chunkedBody = JSON.stringify({ jsonrpc: "2.0", id: "chunks", method: "get_info", pad: "x".repeat(800) });
+    const chunked = await chunkedPost(base, "/json_rpc", chunkedBody);
+    check(chunked.status === 200 && JSON.parse(chunked.body).result.height === 120,
+      "a request delivered in many small frames is read and answered");
 
     const health = await fetch(base + "/health");
     const healthBody = await health.json();

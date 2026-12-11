@@ -58,7 +58,10 @@ function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0;
     let settled = false;
-    const chunks = [];
+    // ONE GROWING BUFFER, NOT ONE LIVE OBJECT PER DELIVERED PIECE. The client owns the body's delivery
+    // framing: a chunked body can emit one data event — and one live Buffer — per frame at any rate, so a
+    // bytes-only bound lets a small body retain a large number of heap objects while every byte check passes.
+    let buffer = Buffer.alloc(0);
     const fail = (error) => {
       if (settled) return;
       settled = true;
@@ -68,17 +71,25 @@ function readBody(req, limit) {
       reject(error);
     };
     req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > limit) {
+      const next = size + chunk.length;
+      if (next > limit) {
         fail(new WitnessSliceError("bad-request", { why: "body-too-large" }));
         return;
       }
-      chunks.push(chunk);
+      if (next > buffer.length) {
+        let capacity = Math.max(buffer.length, Math.min(4096, limit));
+        while (capacity < next) capacity = Math.min(capacity * 2, limit);
+        const grown = Buffer.alloc(capacity);
+        buffer.copy(grown, 0, 0, size);
+        buffer = grown;
+      }
+      chunk.copy(buffer, size);
+      size = next;
     });
     req.on("end", () => {
       if (settled) return;
       settled = true;
-      resolve(Buffer.concat(chunks).toString("utf8"));
+      resolve(buffer.subarray(0, size).toString("utf8"));
     });
     req.on("error", () => fail(new WitnessSliceError("bad-request", { why: "body-read" })));
   });
