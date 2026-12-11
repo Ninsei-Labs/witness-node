@@ -9,19 +9,22 @@
 // which is the usual tree rule and must stay identical in the SDK verifier.
 import { createHash, createPublicKey, sign } from "node:crypto";
 
-export const WITNESS_CHECKPOINT_VERSION = 1;
-export const WITNESS_CHECKPOINT_DOMAIN = "ninsei-witness-checkpoint-v1";
+export const WITNESS_CHECKPOINT_VERSION = 2;
+export const WITNESS_CHECKPOINT_DOMAIN = "ninsei-witness-checkpoint-v2";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest();
 
-function blockLeaf(height, hash) {
+function blockLeaf(height, hash, numTxes, txids) {
+  const list = Array.isArray(txids) ? txids.map((txid) => String(txid).replace(/^0x/, "").toLowerCase()) : [];
+  const count = numTxes === undefined || numTxes === null ? list.length : Number(numTxes);
+  if (!Number.isSafeInteger(count) || count < 0) throw new Error("witness checkpoint: bad transaction count");
   return sha256(Buffer.from(WITNESS_CHECKPOINT_DOMAIN + ":leaf\n" + Number(height) + "\n" +
-    String(hash).toLowerCase(), "utf8"));
+    String(hash).toLowerCase() + "\n" + count + "\n" + list.join("\n"), "utf8"));
 }
 
 export function witnessSliceRoot(blocks) {
   if (!Array.isArray(blocks) || !blocks.length) throw new Error("witness checkpoint: no blocks");
-  let level = blocks.map((block) => blockLeaf(block.height, block.hash));
+  let level = blocks.map((block) => blockLeaf(block.height, block.hash, block.num_txes, block.txids));
   while (level.length > 1) {
     const next = [];
     for (let i = 0; i < level.length; i += 2) {
