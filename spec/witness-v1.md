@@ -102,9 +102,10 @@ after the pin changes. The key file contains a secret: keep it outside the image
 and never put it in `WITNESS_OPERATOR`, `/info` or logs.
 
 Signing is an attestation over data read from the daemon channel. The service therefore refuses to start with a
-signing key when `WITNESS_XMR_DAEMON` is a remote plain-HTTP URL; a loopback daemon or an `https://` daemon is the
-authenticated shape. `WITNESS_DAEMON_ALLOW_REMOTE_SIGNING=1` is the explicit acknowledgment for a deployment that
-accepts the exposure.
+signing key unless `WITNESS_XMR_DAEMON` is an `https://` URL. A plain-HTTP daemon, including loopback, is not
+authenticated: another local process can bind the port during a daemon restart. `WITNESS_DAEMON_ALLOW_UNAUTHENTICATED_SIGNING=1`
+is the explicit acknowledgment for a deployment that accepts that exposure; `WITNESS_DAEMON_ALLOW_REMOTE_SIGNING`
+remains a legacy alias.
 
 ```sh
 openssl genpkey -algorithm Ed25519 -out /etc/ninsei/witness-operator.pem
