@@ -16,9 +16,10 @@ import { networkInterfaces } from "node:os";
 import { ROUTES, createWitnessServer, envBoolean, isLoopbackAddress, listenHostFromEnv, listenPortFromEnv } from "../src/witnessServer.mjs";
 import { witnessCheckpointMessage, witnessSliceRoot } from "../src/witnessCheckpoint.mjs";
 import { startFakeDaemon } from "./fake-monerod.mjs";
+import { readDaemonTip } from "../src/witnessSlice.mjs";
 import {
   DAEMON_RESPONSE_LIMITS, WITNESS_SLICE_BLOCKS, WitnessSliceError,
-  assertWitnessSliceShape, daemonDirect, parseWitnessSliceRequest, readDaemonTip, readWitnessSlice, witnessSliceBounds,
+  assertWitnessSliceShape, daemonDirect, parseWitnessSliceRequest, readWitnessSlice, witnessSliceBounds,
 } from "../src/witnessSlice.mjs";
 
 const problems = [];
