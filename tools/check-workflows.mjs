@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PUBLISH_SDK_PIN = "8ec8cff1c28102012091ef69202799ddda7173d2";
+const PUBLISH_SDK_PIN = "48d8e10d6b187069b8480ca0410da08c348c2378";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readWorkflow = (name) => readFileSync(join(ROOT, ".github", "workflows", name), "utf8").replace(/\r\n/g, "\n");
 const check = readWorkflow("check.yml");
