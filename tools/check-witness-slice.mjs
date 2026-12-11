@@ -447,6 +447,100 @@ try {
       }
     }
 
+    // A HEALTHY CHAIN MAY ADVANCE BETWEEN THE TWO READS. The header then names the next block; readiness must
+    // re-read the tip and accept the pair, not turn normal block production into a false 503.
+    {
+      const raceDaemon = await startFakeDaemon({ state: { height: 120 } });
+      let firstTip = true;
+      let tipReads = 0;
+      const raceServer = createWitnessServer({
+        network: "stagenet", daemonUrl: raceDaemon.url, healthTtlMs: 0,
+        fetchImpl: async (url, init) => {
+          const request = JSON.parse(init.body);
+          if (request.method === "get_info") tipReads += 1;
+          const answer = await fetch(url, init);
+          if (request.method === "get_info" && firstTip) {
+            firstTip = false;
+            raceDaemon.state.height = 121;
+          }
+          return answer;
+        },
+      });
+      await new Promise((resolve) => raceServer.listen(0, "127.0.0.1", resolve));
+      try {
+        const race = await fetch("http://127.0.0.1:" + raceServer.address().port + "/health");
+        const raceBody = await race.json();
+        check(race.status === 200 && raceBody.status === "ready" && raceBody.checks.tip === "ok",
+          "a block arriving between tip and header reads is ready");
+        check(raceBody.tipHeight === 120 && tipReads === 2,
+          "the grown tip is re-read once and the header is accepted against it");
+      } finally {
+        await close(raceServer);
+        await raceDaemon.close();
+      }
+    }
+
+    // A HEADER THAT DOES NOT BELONG TO THE TIP IS NOT READY. Both a different hash at the same height and a
+    // different height are refused; the successful daemon and network checks are kept for diagnosis.
+    {
+      const badHashDaemon = await startFakeDaemon({ state: { top_block_hash: "f".repeat(64) } });
+      const badHashServer = createWitnessServer({ network: "stagenet", daemonUrl: badHashDaemon.url, healthTtlMs: 0 });
+      await new Promise((resolve) => badHashServer.listen(0, "127.0.0.1", resolve));
+      try {
+        const answer = await fetch("http://127.0.0.1:" + badHashServer.address().port + "/health");
+        const body = await answer.json();
+        check(answer.status === 503 && body.checks.tip === "unknown" && body.checks.daemon === "ok"
+          && body.checks.network === "ok", "a header with another hash is not-ready and keeps the daemon/network checks");
+      } finally {
+        await close(badHashServer);
+        await badHashDaemon.close();
+      }
+    }
+    {
+      const badHeightDaemon = await startFakeDaemon({ state: { headerHeight: 118 } });
+      const badHeightServer = createWitnessServer({ network: "stagenet", daemonUrl: badHeightDaemon.url, healthTtlMs: 0 });
+      await new Promise((resolve) => badHeightServer.listen(0, "127.0.0.1", resolve));
+      try {
+        const answer = await fetch("http://127.0.0.1:" + badHeightServer.address().port + "/health");
+        const body = await answer.json();
+        check(answer.status === 503 && body.checks.tip === "unknown" && body.checks.daemon === "ok"
+          && body.checks.network === "ok", "a header for another height is not-ready");
+      } finally {
+        await close(badHeightServer);
+        await badHeightDaemon.close();
+      }
+    }
+
+    // THE LIMIT IS INCLUSIVE. With a fixed clock, a tip exactly maxTipAgeSec old is ready; one second older is stale.
+    {
+      const fixedNow = 1_800_000_100_000;
+      const boundaryDaemon = await startFakeDaemon({ state: { blockTime: 1_800_000_000 } });
+      const readyServer = createWitnessServer({
+        network: "stagenet", daemonUrl: boundaryDaemon.url, healthTtlMs: 0, maxTipAgeSec: 100,
+        now: () => fixedNow,
+      });
+      const staleServer = createWitnessServer({
+        network: "stagenet", daemonUrl: boundaryDaemon.url, healthTtlMs: 0, maxTipAgeSec: 99,
+        now: () => fixedNow,
+      });
+      await new Promise((resolve) => readyServer.listen(0, "127.0.0.1", resolve));
+      await new Promise((resolve) => staleServer.listen(0, "127.0.0.1", resolve));
+      try {
+        const ready = await fetch("http://127.0.0.1:" + readyServer.address().port + "/health");
+        const readyBody = await ready.json();
+        const stale = await fetch("http://127.0.0.1:" + staleServer.address().port + "/health");
+        const staleBody = await stale.json();
+        check(ready.status === 200 && readyBody.tipAgeSec === 100 && readyBody.checks.tip === "ok",
+          "a tip exactly at the age limit is ready");
+        check(stale.status === 503 && staleBody.tipAgeSec === 100 && staleBody.checks.tip === "stale",
+          "the same tip is stale when the limit is one second lower");
+      } finally {
+        await close(readyServer);
+        await close(staleServer);
+        await boundaryDaemon.close();
+      }
+    }
+
     // EIGHT SCRAPES, ONE HEALTH PROBE. Health and metrics share the in-flight promise; the first get_info is
     // held so every caller arrives while the same probe is open.
     {

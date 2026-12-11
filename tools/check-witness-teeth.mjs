@@ -18,6 +18,7 @@ const TXID = "ab".repeat(32);
 const hash = (height) => String(height).padStart(64, "0");
 let daemonUntrusted = false;
 let poolAnswer = { credits: 0, status: "OK", top_hash: "", untrusted: false };
+let lastHeaderHeight = 119;
 
 const daemon = await new Promise((resolve) => {
   const server = createServer((req, res) => {
@@ -29,6 +30,10 @@ const daemon = await new Promise((resolve) => {
       if (req.url === "/json_rpc" && body.method === "get_info") {
         return res.end(JSON.stringify({ result: { height: 120, synchronized: true, status: "OK", nettype: "stagenet",
           top_block_hash: hash(119) } }));
+      }
+      if (req.url === "/json_rpc" && body.method === "get_last_block_header") {
+        return res.end(JSON.stringify({ result: { block_header: { height: lastHeaderHeight,
+          hash: hash(lastHeaderHeight), timestamp: Math.floor(Date.now() / 1000) } } }));
       }
       if (req.url === "/get_transactions") {
         return res.end(JSON.stringify({ txs: [{ tx_hash: TXID, block_height: 105 }], txs_as_json: ['{"version":2}'],
@@ -78,6 +83,10 @@ try {
     check(info.status === 200, "the shipped server answers get_info");
     const txs = await call(actual.url, "/get_transactions", { txs_hashes: [TXID], decode_as_json: true });
     check(txs.status === 200, "the shipped server answers get_transactions");
+    lastHeaderHeight = 118;
+    const mismatched = await fetch(actual.url + "/health");
+    check(mismatched.status === 503, "the shipped server refuses a header for another height");
+    lastHeaderHeight = 119;
   } finally { await close(actual.server); }
 
   const noReadiness = await mutated("no-untrusted-guard",
@@ -98,6 +107,19 @@ try {
     const answer = await call(noInfoServer.url, "/json_rpc", { jsonrpc: "2.0", id: "i", method: "get_info" });
     check(answer.status === 404, "removing the get_info route makes the tip call fail");
   } finally { await close(noInfoServer.server); }
+
+  const noTipBinding = await mutated("no-tip-binding",
+    "} else if (block.height !== tip.top || (tip.topBlockHash && block.hash !== tip.topBlockHash)) {",
+    "} else if (false) {");
+  const noTipBindingServer = await serve(noTipBinding);
+  lastHeaderHeight = 118;
+  try {
+    const answer = await fetch(noTipBindingServer.url + "/health");
+    check(answer.status === 200, "removing the tip-header binding lets a mismatched header turn ready");
+  } finally {
+    lastHeaderHeight = 119;
+    await close(noTipBindingServer.server);
+  }
 
   const noTxs = await mutated("no-txs", 'if (req.method === "POST" && req.url === "/get_transactions") {', "if (false) {");
   const noTxsServer = await serve(noTxs);
@@ -153,4 +175,4 @@ if (problems.length) {
   console.log("FAILED: " + problems.length + " problem(s)");
   process.exit(1);
 }
-console.log("witness teeth: 8 checks passed");
+console.log("witness teeth: 9 checks passed");

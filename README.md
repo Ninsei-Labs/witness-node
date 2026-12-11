@@ -41,9 +41,9 @@ keep the pool route while leaving exact-height reads disabled.
 `/live` is liveness and does not read the daemon. `/health` is readiness against the daemon, the network and the
 tip's age. It reads `get_info` for the height and the sync state, then `get_last_block_header` for the tip's block
 time; a synchronized daemon whose tip is older than `WITNESS_MAX_TIP_AGE_SEC` is `503 not-ready` with
-`checks.tip: "stale"`. The answer carries `blockTime`, `tipAgeSec` and `maxTipAgeSec`, so a client can see the
-chain time without trusting a bare `ready`. `/metrics` is Prometheus text, and `/info` names the protocol and
-optional operator metadata. The health probe never prints the daemon URL. Metrics carry no order data,
+`checks.tip: "stale"`. The answer carries `tipHeight`, `blockTime`, `tipAgeSec` and `maxTipAgeSec`, so a client can
+see the chain time without trusting a bare `ready`. `/metrics` is Prometheus text, and `/info` names the protocol
+and optional operator metadata. The health probe never prints the daemon URL. Metrics carry no order data,
 heights, txids or daemon URL.
 
 `/health` may be published through the public proxy so a client can avoid a witness whose daemon is still syncing.

@@ -154,10 +154,10 @@ exact-height reads.
 
 `GET /health` is readiness. It probes the daemon's `get_info` and requires `synchronized: true`, `busy_syncing: false`,
 `untrusted: false`, `status: "OK"` and a matching `nettype`; it then reads `get_last_block_header` for the tip's
-block timestamp and requires its height to match the tip. It returns `200` with
-`checks: {daemon, network, tip}` when ready, or `503` when any of those checks fails. The answer carries `blockTime`,
-`tipAgeSec` and `maxTipAgeSec`; a tip older than `WITNESS_MAX_TIP_AGE_SEC` (default `900`) is `503` with
-`checks.tip: "stale"`. The answer never contains the daemon URL. The probe is cached for
+block timestamp and requires its height and hash to match the tip. It returns `200` with
+`checks: {daemon, network, tip}` when ready, or `503` when any of those checks fails. A tip older than
+`WITNESS_MAX_TIP_AGE_SEC` (default `900`) is `503` with `checks.tip: "stale"`. The answer carries `tipHeight`,
+`blockTime`, `tipAgeSec` and `maxTipAgeSec`; the answer never contains the daemon URL. The probe is cached for
 `WITNESS_HEALTH_TTL_MS` (default `5000`) so a scrape loop cannot turn into a daemon request loop.
 
 A deployment may publish `/health` through the public proxy so a client can avoid a syncing witness. It is a cached

@@ -30,6 +30,7 @@ export function startFakeDaemon({ host = "0.0.0.0", port = 0, network = "stagene
   const blockTime = () => Number.isFinite(Number(state.blockTime))
     ? Number(state.blockTime) : Math.floor(Date.now() / 1000);
   const topHeight = () => Math.max(0, Number(state.height ?? 120) - 1);
+  const headerHeight = () => Number.isInteger(Number(state.headerHeight)) ? Number(state.headerHeight) : topHeight();
   const info = () => ({
     height: 120, synchronized: true, nettype: network, busy: false, busy_syncing: false, untrusted: false,
     status: "OK", ...state,
@@ -45,7 +46,7 @@ export function startFakeDaemon({ host = "0.0.0.0", port = 0, network = "stagene
           return res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: info() }));
         }
         if (body.method === "get_last_block_header") {
-          const height = topHeight();
+          const height = headerHeight();
           return res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {
             block_header: { height, hash: blockHash(height), prev_hash: blockHash(Math.max(0, height - 1)),
               timestamp: blockTime() },

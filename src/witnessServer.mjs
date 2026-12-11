@@ -102,7 +102,7 @@ async function readJson(req, limit) {
  * CREATE, DO NOT START. The caller owns the port and can close the server in a check.
  * @param {{network: string, daemonUrl: string, allowOrigin?: string, operator?: string|null,
  *   contact?: string|null, metricsPublished?: boolean, healthTtlMs?: number, maxInflight?: number,
- *   maxTipAgeSec?: number,
+ *   maxTipAgeSec?: number, now?: () => number,
  *   fetchImpl?: Function, timeoutMs?: number, maxBodyBytes?: number, allowGetBlock?: boolean,
  *   allowPool?: boolean, sliceDeadlineMs?: number, signingKey?: import("node:crypto").KeyObject|null}} config
  */
@@ -110,7 +110,7 @@ export function createWitnessServer({
   network, daemonUrl, allowOrigin = "*", operator = null, contact = null, metricsPublished = false,
   healthTtlMs = 5000, maxInflight = 4, fetchImpl = globalThis.fetch, timeoutMs = 8000,
   maxBodyBytes = MAX_BODY_BYTES, requestTimeoutMs = 10000, headersTimeoutMs = 10000,
-  maxTipAgeSec = 900,
+  maxTipAgeSec = 900, now = () => Date.now(),
   allowGetBlock = false, allowPool = true, sliceDeadlineMs = 55000, signingKey = null,
 } = {}) {
   if (!network) throw new Error("witness server: network is required");
@@ -141,29 +141,37 @@ export function createWitnessServer({
   // one daemon read, so a scrape storm cannot amplify into a daemon storm.
   let healthProbe = null;
   async function checkHealth() {
-    if (Date.now() - health.at < healthTtlMs) return health;
+    if (now() - health.at < healthTtlMs) return health;
     if (healthProbe) return healthProbe;
     healthProbe = (async () => {
+      let tip = null;
       try {
-        const tip = await readDaemonTip({ daemonUrl, network, fetchImpl, timeoutMs });
-        const block = await readDaemonBlockTime({ daemonUrl, fetchImpl, timeoutMs });
-        // THE TIP TIME MUST BELONG TO THE SAME BLOCK THE TIP READ NAMED. A header for another height or a
-        // different hash at the same height is a malformed answer, not a readiness result.
-        if (block.height !== tip.top || (tip.topBlockHash && block.hash !== tip.topBlockHash)) {
+        tip = await readDaemonTip({ daemonUrl, network, fetchImpl, timeoutMs });
+        let block = await readDaemonBlockTime({ daemonUrl, fetchImpl, timeoutMs });
+        // THE CHAIN CAN GROW BETWEEN THE TWO READS. If the header is exactly one block above the tip named by
+        // `get_info`, read the tip once more and accept only when that fresh answer names the header's block.
+        // A different height or hash is a reorg or an inconsistent daemon, not a readiness result.
+        if (block.height === tip.top + 1) {
+          const fresh = await readDaemonTip({ daemonUrl, network, fetchImpl, timeoutMs });
+          if (fresh.top !== block.height || (fresh.topBlockHash && fresh.topBlockHash !== block.hash)) {
+            throw new WitnessSliceError("bad-daemon-answer", { why: "tip-header-mismatch", got: block.hash, want: fresh.topBlockHash });
+          }
+          tip = fresh;
+        } else if (block.height !== tip.top || (tip.topBlockHash && block.hash !== tip.topBlockHash)) {
           throw new WitnessSliceError("bad-daemon-answer", { why: "tip-header-mismatch", got: block.hash, want: tip.topBlockHash });
         }
-        const tipAgeSec = Math.max(0, Math.floor(Date.now() / 1000) - block.blockTime);
+        const tipAgeSec = Math.max(0, Math.floor(now() / 1000) - block.blockTime);
         const stale = tipAgeSec > maxTipAgeSec;
         health = {
-          at: Date.now(), ok: !stale, daemon: "ok", network: "ok", tip: stale ? "stale" : "ok",
+          at: now(), ok: !stale, daemon: "ok", network: "ok", tip: stale ? "stale" : "ok",
           height: tip.height, tipHeight: block.height, blockTime: block.blockTime, tipAgeSec,
         };
       } catch (error) {
         const why = error && error.params && error.params.why;
         const networkMismatch = why === "wrong-network";
-        health = { at: Date.now(), ok: false,
-          daemon: error && error.code === "daemon-unavailable" ? "unavailable" : (networkMismatch ? "ok" : "not-ready"),
-          network: networkMismatch ? "mismatch" : "unknown", tip: "unknown",
+        health = { at: now(), ok: false,
+          daemon: tip ? "ok" : (error && error.code === "daemon-unavailable" ? "unavailable" : (networkMismatch ? "ok" : "not-ready")),
+          network: tip ? "ok" : (networkMismatch ? "mismatch" : "unknown"), tip: "unknown",
           blockTime: null, tipAgeSec: null, height: null, tipHeight: null };
       }
       return health;
@@ -267,6 +275,7 @@ export function createWitnessServer({
       return send(current.ok ? 200 : 503, {
         ok: current.ok, service: SERVICE, status: current.ok ? "ready" : "not-ready", network,
         checks: { daemon: current.daemon, network: current.network, tip: current.tip },
+        tipHeight: current.tipHeight ?? null,
         blockTime: current.blockTime ?? null,
         tipAgeSec: current.tipAgeSec ?? null,
         maxTipAgeSec,
