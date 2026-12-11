@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Ninsei-Labs/sdk
-          ref: 7e40dc106d7ac1cb547a702218a775aea9f841f4 # checkpoint-v2 SDK, 0.66.x patch
+          ref: 111a9a43dfdece4d84093943bea0e939cfb474c9 # checkpoint-v2 SDK, 0.66.x patch
           path: sdk-client
           persist-credentials: false
 

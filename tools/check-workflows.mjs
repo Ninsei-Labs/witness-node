@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PUBLISH_SDK_PIN = "7e40dc106d7ac1cb547a702218a775aea9f841f4";
+const PUBLISH_SDK_PIN = "111a9a43dfdece4d84093943bea0e939cfb474c9";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readWorkflow = (name) => readFileSync(join(ROOT, ".github", "workflows", name), "utf8").replace(/\r\n/g, "\n");
 const check = readWorkflow("check.yml");
@@ -90,6 +90,19 @@ function findings(checkText, publishText) {
   need(publishText, "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25",
     "publish.yml does not scan the release image");
   need(publishText, "image-ref: witness-node:ci", "publish.yml scans a different image");
+  const scan = stepOf(publishText, "Scan the release image");
+  if (!scan) problems.push("publish.yml has no release image scan step");
+  else {
+    const body = scan.body.join("\n");
+    need(body, 'exit-code: "1"', "publish.yml does not fail on a release image finding");
+    need(body, "ignore-unfixed: true", "publish.yml does not limit the release scan to fixable findings");
+    need(body, "severity: CRITICAL,HIGH", "publish.yml does not scan Critical and High findings");
+    if (body.includes("continue-on-error")) problems.push("publish.yml lets the release image scan continue on error");
+  }
+  ordered(publishText, "Build the image", "Scan the release image",
+    "publish.yml scans before building the release image");
+  ordered(publishText, "Scan the release image", "Push the tagged image with provenance",
+    "publish.yml pushes before scanning the release image");
   need(publishText, "--platform linux/amd64", "publish.yml does not pin the release platform");
   ordered(publishText, "Versions must agree before a build", "Push the tagged image with provenance",
     "publish.yml pushes before checking that the versions agree");

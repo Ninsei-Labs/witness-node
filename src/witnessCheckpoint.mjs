@@ -5,8 +5,8 @@
 // signed message is a newline-delimited canonical string, so the SDK can rebuild the exact bytes without JSON
 // serialization differences.
 //
-// The Merkle root covers `(height, block hash)` for every block in the slice. An odd node is promoted unchanged,
-// which is the usual tree rule and must stay identical in the SDK verifier.
+// The Merkle root covers `(height, block hash, num_txes, txids)` for every block in the slice. An odd node is
+// promoted unchanged, which is the usual tree rule and must stay identical in the SDK verifier.
 import { createHash, createPublicKey, sign } from "node:crypto";
 
 export const WITNESS_CHECKPOINT_VERSION = 2;
