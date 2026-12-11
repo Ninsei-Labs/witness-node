@@ -10,15 +10,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { request as httpRequest } from "node:http";
 import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import { createConnection } from "node:net";
 import { networkInterfaces } from "node:os";
 import { ROUTES, createWitnessServer, envBoolean, isLoopbackAddress, listenHostFromEnv, listenPortFromEnv } from "../src/witnessServer.mjs";
 import { witnessCheckpointMessage, witnessSliceRoot } from "../src/witnessCheckpoint.mjs";
 import { startFakeDaemon } from "./fake-monerod.mjs";
+import { readDaemonTip } from "../src/witnessSlice.mjs";
 import {
-  DAEMON_RESPONSE_LIMITS, WITNESS_SLICE_BLOCKS, WitnessSliceError,
-  assertWitnessSliceShape, daemonDirect, parseWitnessSliceRequest, readWitnessSlice, witnessSliceBounds,
+  DAEMON_RESPONSE_LIMITS, MAX_BLOCK_TXES, WITNESS_SLICE_BLOCKS, WitnessSliceError,
+  assertWitnessSliceShape, daemonDirect, parseWitnessSliceRequest, readGetBlockCompat, readWitnessSlice, witnessSliceBounds,
 } from "../src/witnessSlice.mjs";
 
 const problems = [];
@@ -112,6 +114,24 @@ const daemon = await new Promise((resolve) => {
 
 const close = (server) => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); });
 
+function chunkedPost(base, path, text) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(base + path);
+    const req = httpRequest({
+      hostname: url.hostname, port: url.port, path: url.pathname, method: "POST",
+      headers: { "content-type": "application/json" },
+    }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { body += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, body }));
+    });
+    req.on("error", reject);
+    for (const piece of text) req.write(piece);
+    req.end();
+  });
+}
+
 try {
   const bounds = witnessSliceBounds(5);
   check(bounds.from === 100 && bounds.to === 119, "slice 5 covers blocks 100..119");
@@ -202,8 +222,9 @@ try {
         && error.params.why === "response-too-large", "a chunked answer is capped without Content-Length");
     const chunkedOk = await callLimit(exact.length, chunked());
     check(chunkedOk.status === "OK", "a chunked answer at the limit is accepted");
-    check(DAEMON_RESPONSE_LIMITS.pool !== DAEMON_RESPONSE_LIMITS.transactions,
-      "the pool and transaction routes have separate caps");
+    check(DAEMON_RESPONSE_LIMITS.tip === 64 * 1024 && DAEMON_RESPONSE_LIMITS.pool === 2 * 1024 * 1024
+      && DAEMON_RESPONSE_LIMITS.transactions === 2 * 1024 * 1024,
+      "the tip, pool and transaction routes have explicit caps");
   }
 
   // THE ACTUAL TRANSACTION CAP. The small limit above proves the reader; this proves the published 2 MiB ceiling
@@ -235,6 +256,17 @@ try {
         (error) => error instanceof WitnessSliceError && error.code === "bad-daemon-answer"
           && error.params.why === "response-too-large", "a transaction answer one byte over the cap is refused (" + label + ")");
     }
+  }
+
+  // THE TIP READ HAS ITS OWN CAP. `get_info` is a few KiB of scalars; an oversized answer must not become an
+  // 8 MiB parse graph on every readiness or proxy request.
+  {
+    const tipText = JSON.stringify({ result: { height: 120, synchronized: true, status: "OK", nettype: "stagenet",
+      top_block_hash: hash(119), pad: "x".repeat(DAEMON_RESPONSE_LIMITS.tip) } });
+    await assert.rejects(() => readDaemonTip({ daemonUrl: "http://daemon.invalid", network: "stagenet",
+      fetchImpl: async () => new Response(tipText), timeoutMs: 1000 }),
+    (error) => error instanceof WitnessSliceError && error.code === "bad-daemon-answer"
+      && error.params.why === "response-too-large", "the tip read refuses an answer over its own cap");
   }
 
   const slice = await readWitnessSlice({ daemonUrl: daemon.url, network: "stagenet", slice: 5 });
@@ -326,6 +358,27 @@ try {
     fetchImpl: missingTxHashes, timeoutMs: 50 }), "bad-daemon-answer",
   "a daemon answer without tx_hashes or num_txes is refused");
 
+  const blockWithTxes = (numTxes, txids = []) => new Response(JSON.stringify({
+    jsonrpc: "2.0", id: "witness", result: {
+      block_header: { height: 100, hash: hash(100), prev_hash: hash(99), num_txes: numTxes },
+      tx_hashes: txids,
+    },
+  }), { headers: { "content-type": "application/json" } });
+  const tooManyTxes = async () => blockWithTxes(MAX_BLOCK_TXES + 1);
+  await assert.rejects(() => readWitnessSlice({ daemonUrl: "http://127.0.0.1:1", network: "stagenet", slice: 5,
+    top: 119, fetchImpl: tooManyTxes, timeoutMs: 50 }),
+  (error) => error instanceof WitnessSliceError && error.code === "bad-daemon-answer"
+    && error.params.why === "too-many-txes", "the slice route refuses a block over the transaction ceiling");
+  await assert.rejects(() => readGetBlockCompat({ daemonUrl: "http://127.0.0.1:1", height: 100,
+    fetchImpl: tooManyTxes, timeoutMs: 50 }),
+  (error) => error instanceof WitnessSliceError && error.code === "bad-daemon-answer"
+    && error.params.why === "too-many-txes", "the compatibility route refuses a block over the transaction ceiling");
+  const atCeiling = Array.from({ length: MAX_BLOCK_TXES }, (_, i) => hash(i));
+  const atCeilingFetch = async () => blockWithTxes(MAX_BLOCK_TXES, atCeiling);
+  const accepted = await readGetBlockCompat({ daemonUrl: "http://127.0.0.1:1", height: 100,
+    fetchImpl: atCeilingFetch, timeoutMs: 50 });
+  check(accepted.tx_hashes.length === MAX_BLOCK_TXES, "a block at the transaction ceiling is accepted");
+
   const missingTxHashesWithTxes = async () => ({
     ok: true,
     json: async () => ({ result: { block_header: { hash: hash(100), num_txes: 1 } } }),
@@ -416,6 +469,20 @@ try {
       "the proxied tip carries the readiness fields the client checks");
     check(!("version" in infoBody.result) && !("peers" in infoBody.result) && !("bootstrap" in infoBody.result),
       "the proxied tip does not publish the daemon's version, peers or bootstrap address");
+
+    // A CLIENT OWNS THE BODY'S FRAMING. A valid request split into many one-byte frames must be copied into the
+    // one bounded buffer, not retained as one live object per frame; the answer still has to parse.
+    const chunkedBody = JSON.stringify({ jsonrpc: "2.0", id: "chunks", method: "get_info", pad: "x".repeat(800) });
+    const chunked = await chunkedPost(base, "/json_rpc", chunkedBody);
+    check(chunked.status === 200 && JSON.parse(chunked.body).result.height === 120,
+      "a request delivered in many small frames is read and answered");
+
+    // THE FRAME COUNT IS BOUNDED TOO. A client can split a small body into arbitrarily many frames; without a
+    // piece ceiling the old chunks[] path retained one live object per frame even though every byte passed.
+    const manyFramesBody = JSON.stringify({ txs_hashes: [TXID], pad: "x".repeat(5000) });
+    const manyFrames = await chunkedPost(base, "/get_transactions", manyFramesBody);
+    check(manyFrames.status === 400 && JSON.parse(manyFrames.body).params.why === "body-too-many-parts",
+      "a body split into too many frames is refused before it can retain one object per frame");
 
     const health = await fetch(base + "/health");
     const healthBody = await health.json();
@@ -745,6 +812,8 @@ try {
     const poolFilledBody = await poolFilled.json();
     check(poolFilled.status === 200 && poolFilledBody.tx_hashes.length === 1 && poolFilledBody.tx_hashes[0] === TXID,
       "a non-empty pool returns its hashes");
+    check(!("credits" in poolFilledBody) && !("top_hash" in poolFilledBody) && !("untrusted" in poolFilledBody),
+      "the pool route relays only the promised status and tx_hashes");
     const poolMetrics = await fetch(base + "/metrics");
     const poolMetricsBody = await poolMetrics.text();
     check(poolMetricsBody.includes('route="/get_transaction_pool_hashes"'),

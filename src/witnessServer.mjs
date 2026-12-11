@@ -21,6 +21,7 @@ const SERVICE = "Ninsei-Witness";
 const PROTOCOL = "witness-v1";
 const MAX_BODY_BYTES = 1024;
 const MAX_PROXY_BODY_BYTES = 512 * 1024;
+const MAX_BODY_CHUNKS = 4096;
 const MAX_TXIDS = 100;
 const HEX64 = /^[0-9a-f]{64}$/i;
 const LOOPBACK = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/;
@@ -58,7 +59,11 @@ function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0;
     let settled = false;
-    const chunks = [];
+    let pieces = 0;
+    // ONE GROWING BUFFER, NOT ONE LIVE OBJECT PER DELIVERED PIECE. The client owns the body's delivery
+    // framing: a chunked body can emit one data event — and one live Buffer — per frame at any rate, so a
+    // bytes-only bound lets a small body retain a large number of heap objects while every byte check passes.
+    let buffer = Buffer.alloc(0);
     const fail = (error) => {
       if (settled) return;
       settled = true;
@@ -68,17 +73,34 @@ function readBody(req, limit) {
       reject(error);
     };
     req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > limit) {
+      pieces += 1;
+      if (pieces > MAX_BODY_CHUNKS) {
+        fail(new WitnessSliceError("bad-request", { why: "body-too-many-parts" }));
+        return;
+      }
+      const next = size + chunk.length;
+      if (next > limit) {
         fail(new WitnessSliceError("bad-request", { why: "body-too-large" }));
         return;
       }
-      chunks.push(chunk);
+      if (next > buffer.length) {
+        let capacity = Math.max(buffer.length, Math.min(4096, limit));
+        if (capacity <= 0) {
+          fail(new WitnessSliceError("bad-request", { why: "body-limit" }));
+          return;
+        }
+        while (capacity < next) capacity = Math.min(capacity * 2, limit);
+        const grown = Buffer.alloc(capacity);
+        buffer.copy(grown, 0, 0, size);
+        buffer = grown;
+      }
+      chunk.copy(buffer, size);
+      size = next;
     });
     req.on("end", () => {
       if (settled) return;
       settled = true;
-      resolve(Buffer.concat(chunks).toString("utf8"));
+      resolve(buffer.subarray(0, size).toString("utf8"));
     });
     req.on("error", () => fail(new WitnessSliceError("bad-request", { why: "body-read" })));
   });
@@ -371,7 +393,9 @@ export function createWitnessServer({
         if (!Array.isArray(poolHashes) || poolHashes.some((txid) => !HEX64.test(String(txid || "").replace(/^0x/, "")))) {
           throw new WitnessSliceError("bad-daemon-answer", { why: "bad-pool-hashes" });
         }
-        return send(200, { ...answer, tx_hashes: poolHashes });
+        // ONLY THE FIELDS THE POOL ANSWER PROMISES. Extra daemon fields are attacker-chosen parse and
+        // relay amplification; a real monerod pool answer is {status, tx_hashes}.
+        return send(200, { status: String(answer.status), tx_hashes: poolHashes });
       }
       if (req.method === "POST" && req.url === "/get_transactions") {
         const body = await readJson(req, MAX_PROXY_BODY_BYTES);
