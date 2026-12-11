@@ -87,6 +87,7 @@ The request and response are defined in [`../spec/witness-v1.md`](../spec/witnes
 | `/get_transactions` request body | 512 KiB |
 | one request body's delivered frames | 4096 |
 | `txs_hashes` entries | 100 |
+| transactions in one returned block | 4096 |
 | daemon JSON, including `get_info` and `get_block` | 8 MiB |
 | daemon pool answer | 8 MiB |
 | daemon transactions answer | 2 MiB |
