@@ -31,6 +31,11 @@ export const DAEMON_RESPONSE_LIMITS = Object.freeze({
   transactions: 2 * 1024 * 1024,
 });
 
+// A PER-BLOCK TRANSACTION-COUNT CEILING. The slice walk retains every block's txids until the whole slice is
+// serialized, so the per-answer byte caps alone do not bound one request's memory. 4096 is far above the largest
+// real Monero block and keeps a 20-block slice well inside the per-witness memory budget.
+export const MAX_BLOCK_TXES = 4096;
+
 const HEX64 = /^[0-9a-f]{64}$/i;
 
 export class WitnessSliceError extends Error {
@@ -251,6 +256,10 @@ export async function readGetBlockCompat({ daemonUrl, height, fetchImpl = global
   if (!Number.isSafeInteger(numTxes) || numTxes < 0) {
     throw new WitnessSliceError("bad-daemon-answer", { why: "no-num-txes", height });
   }
+  if (numTxes > MAX_BLOCK_TXES) {
+    throw new WitnessSliceError("bad-daemon-answer", { why: "too-many-txes", height,
+      got: numTxes, limit: MAX_BLOCK_TXES });
+  }
   let txHashes = Array.isArray(block.tx_hashes) ? block.tx_hashes : null;
   if (!txHashes) {
     let json = block.json;
@@ -326,6 +335,10 @@ export async function readWitnessSlice({
     const numTxes = header && Number(header.num_txes);
     if (!Number.isSafeInteger(numTxes) || numTxes < 0) {
       throw new WitnessSliceError("bad-daemon-answer", { why: "no-num-txes", height });
+    }
+    if (numTxes > MAX_BLOCK_TXES) {
+      throw new WitnessSliceError("bad-daemon-answer", { why: "too-many-txes", height,
+        got: numTxes, limit: MAX_BLOCK_TXES });
     }
     const txids = txidsOf(block);
     if (txids.length !== numTxes) {
