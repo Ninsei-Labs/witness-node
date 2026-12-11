@@ -67,6 +67,8 @@ function findings(checkText, publishText) {
   need(checkText, "Run the SDK/witness interop check", "check.yml does not run the SDK/witness interop check");
   need(checkText, "Run the real monerod regtest check", "check.yml does not run the real monerod regtest check");
   need(checkText, "Versions must agree before a build", "check.yml has no version agreement gate");
+  need(checkText, "bun run check:version", "check.yml does not run the version self-test");
+  need(publishText, "bun run check:version", "publish.yml does not run the version self-test");
   ordered(checkText, "Versions must agree before a build", "Build the image",
     "check.yml builds before checking that the versions agree");
   ordered(checkText, "Check out the SDK client", "Build the image",
@@ -85,6 +87,10 @@ function findings(checkText, publishText) {
   need(publishText, "ref: " + PUBLISH_SDK_PIN, "publish.yml does not pin the SDK commit");
   need(publishText, "Versions must agree before a build", "publish.yml has no version agreement gate");
   need(publishText, "no-cache: true", "publish.yml may use a cached Bun executable");
+  need(publishText, "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25",
+    "publish.yml does not scan the release image");
+  need(publishText, "image-ref: witness-node:ci", "publish.yml scans a different image");
+  need(publishText, "--platform linux/amd64", "publish.yml does not pin the release platform");
   ordered(publishText, "Versions must agree before a build", "Push the tagged image with provenance",
     "publish.yml pushes before checking that the versions agree");
   need(publishText, "run: bun run check:interop", "publish.yml does not run the SDK/witness interop check");
@@ -186,7 +192,11 @@ const mutations = [
   ["Run the real monerod regtest check", "", "check.yml does not run the real monerod regtest check"],
   ["run: bun run check:interop", "", "publish.yml does not run the SDK/witness interop check"],
   ["Versions must agree before a build", "Version check missing", "check.yml has no version agreement gate"],
+  ["run: bun run check:version", "run: bun tools/check-version.mjs", "check.yml does not run the version self-test"],
   ["no-cache: true", "", "publish.yml may use a cached Bun executable"],
+  ["aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25", "", "publish.yml does not scan the release image"],
+  ["image-ref: witness-node:ci", "image-ref: witness-node:scan", "publish.yml scans a different image"],
+  ["--platform linux/amd64", "", "publish.yml does not pin the release platform"],
   ["--provenance=true", "", "publish.yml publishes without provenance"],
   ["!contains(github.ref_name, '-')", "", "publish.yml moves latest for a pre-release"],
   ["imagetools create -t \"$IMAGE:latest\"", "", "publish.yml does not move latest to the tagged digest"],

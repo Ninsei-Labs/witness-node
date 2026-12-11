@@ -319,6 +319,17 @@ A local test setup with three containers and one daemon is a protocol fixture, n
 
 ## Changelog
 
+### 0.3.3 (2026-12-11)
+
+The package version and the compose pin are both `0.3.3`.
+
+- Signing mode now requires an `https://` daemon. A plain-HTTP daemon, including loopback, is refused at startup unless `WITNESS_DAEMON_ALLOW_UNAUTHENTICATED_SIGNING=1` explicitly acknowledges the exposure. This is a breaking change for an operator who signed through a plain-HTTP daemon. `WITNESS_DAEMON_ALLOW_REMOTE_SIGNING` remains a legacy alias.
+- `/health` now checks the tip block time as well as `get_info`; a frozen tip is `503 not-ready` with `checks.tip: "stale"`. `blockTime`, `tipAgeSec` and `maxTipAgeSec` are returned, and metrics carry the tip age and block time.
+- A slice block over 4096 transactions is refused before its txids are retained. The 20-block slice therefore has a bounded retained transaction list.
+- A request body is copied into one bounded buffer and is refused after 4096 delivered frames; this bounds both bytes and live frame objects.
+- The daemon pool answer is capped at 2 MiB and relays only `status` and `tx_hashes`; the tip read has its own 64 KiB cap.
+- The publish job takes Bun with `no-cache: true`, and the workflows pin the current SDK commit for the interop check.
+
 ### 0.3.2 (2026-12-05)
 
 The package version and the compose pin are both `0.3.2`.
@@ -342,6 +353,8 @@ The package version and the compose pin are both `0.3.1`.
 ### 0.3.0 (2026-11-25)
 
 The package version and the compose pin are both `0.3.0`.
+
+The 0.3.0, 0.2.0 and 0.1.1 entries record code history; no GHCR image was published for those versions. The pullable image tags are `v0.1.0`, `v0.1.2`, `v0.1.3`, `v0.3.1`, `v0.3.2` and, after this release, `v0.3.3`.
 
 - Removed the deprecated `RFQ_XMR_DAEMON` and `RFQ_WITNESS_*` aliases. Only `WITNESS_*` settings are read; the old names do nothing.
 - Removed the separate `WITNESS_HOST` and `WITNESS_PORT` settings. The bind comes from `WITNESS_DEFAULT_HOST` and `WITNESS_DEFAULT_PORT`; a local run defaults to `127.0.0.1:8796`, the image to `0.0.0.0:8796`.

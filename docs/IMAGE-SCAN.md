@@ -1,6 +1,10 @@
 # Image scan records
 
-The image scan is a scheduled check, not a release gate. It builds the image from the pinned base digest, records the scanned image digest, and fails when a fixable Critical or High finding exists. Findings without a Debian fix are recorded here and re-checked by the next scheduled run.
+The image scan is a scheduled check and a release gate. It builds the image from the pinned base digest, records the scanned image digest, and fails when a fixable Critical or High finding exists. The publish workflow also scans `witness-node:ci` before the tagged image is pushed. Findings without a Debian fix are recorded here and re-checked by the next scheduled run.
+
+## 0.3.3: pending
+
+The 0.3.3 release will record the scanned image digest and result after the tag is published. This entry is not a claim that the image is clean; the release workflow's scan is the gate.
 
 ## 2026-11-25: 0.3.1
 
