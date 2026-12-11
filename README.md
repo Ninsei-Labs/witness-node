@@ -83,6 +83,9 @@ docker run --rm -p 127.0.0.1:8796:8796 \
   witness-node
 ```
 
+When `WITNESS_OPERATOR_KEY_FILE` is set, this example's `http://host.docker.internal:38081` is a plain-HTTP hop
+and is refused unless `WITNESS_DAEMON_ALLOW_UNAUTHENTICATED_SIGNING=1` is set; prefer an `https://` daemon.
+
 The image runs as UID/GID `10001`, uses a read-only root filesystem in the example compose file, drops capabilities
 and has no write paths. The image is published to GHCR from tags only for `linux/amd64`:
 
@@ -294,6 +297,9 @@ bun run check:regtest
 
 - No wallet, seed or order state is stored or accepted. `WITNESS_OPERATOR_KEY_FILE`, when set, is an Ed25519
   operator key read to sign slice checkpoints; it is not part of the RPC surface.
+- Signing requires an authenticated daemon channel: the service accepts only an `https://` `WITNESS_XMR_DAEMON`.
+  A plain-HTTP daemon, including loopback, is refused unless `WITNESS_DAEMON_ALLOW_UNAUTHENTICATED_SIGNING=1`
+  explicitly acknowledges the exposure; `WITNESS_DAEMON_ALLOW_REMOTE_SIGNING` is a legacy alias.
 - The service only reads a Monero daemon. It does not sign or send Monero transactions; the optional operator key
   signs only checkpoint envelopes.
 - The RPC surface is an explicit allowlist, documented in [`docs/RPC.md`](docs/RPC.md), not a generic daemon proxy.

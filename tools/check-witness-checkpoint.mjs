@@ -4,11 +4,48 @@
 // The test builds a slice from fixed blocks, signs it with a fresh Ed25519 operator key and verifies the exact
 // canonical bytes. Every tampered field must fail; a changed slice must produce a different root.
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import {
   WITNESS_CHECKPOINT_DOMAIN, rawPublicKeyHex, signWitnessSlice, witnessCheckpointMessage, witnessSliceRoot,
 } from "../src/witnessCheckpoint.mjs";
 import { createWitnessServer } from "../src/witnessServer.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+async function startsEntry(env) {
+  const child = spawn(process.execPath, ["witness-server.mjs"], {
+    cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  const started = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("entry point did not start: " + stderr + stdout)), 5000);
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+      if (stdout.includes("witness_serving")) { clearTimeout(timer); resolve(); }
+    });
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error("entry point exited " + code + ": " + stderr));
+    });
+  });
+  try {
+    await started;
+    return true;
+  } finally {
+    child.kill();
+    await Promise.race([once(child, "exit").catch(() => {}), new Promise((resolve) => setTimeout(resolve, 1000))]);
+  }
+}
 
 const problems = [];
 const check = (condition, message) => { if (condition) console.log("  ok    " + message); else problems.push(message); };
@@ -78,6 +115,34 @@ console.log("=== 4) A PARTIAL SLICE SIGNS ITS ACTUAL TIP ===");
     "the partial checkpoint names the actual tip");
   check(verify(null, Buffer.from(message, "utf8"), publicKey, Buffer.from(signedPartial.checkpoint.signature, "hex")),
     "the partial checkpoint signature verifies");
+}
+
+console.log("=== 5) SIGNING REQUIRES AN AUTHENTICATED DAEMON CHANNEL ===");
+{
+  const dir = mkdtempSync(join(tmpdir(), "witness-signing-"));
+  const keyPath = join(dir, "operator.pem");
+  writeFileSync(keyPath, keys.privateKey.export({ type: "pkcs8", format: "pem" }), "utf8");
+  const baseEnv = { ...process.env, WITNESS_OPERATOR_KEY_FILE: keyPath, WITNESS_NETWORK: "stagenet",
+    WITNESS_DEFAULT_PORT: "0" };
+  delete baseEnv.WITNESS_DAEMON_ALLOW_UNAUTHENTICATED_SIGNING;
+  delete baseEnv.WITNESS_DAEMON_ALLOW_REMOTE_SIGNING;
+  const entry = (daemon, extra = {}) => spawnSync(process.execPath, ["witness-server.mjs"], {
+    cwd: ROOT, env: { ...baseEnv, WITNESS_XMR_DAEMON: daemon, ...extra }, encoding: "utf8", timeout: 5000,
+  });
+  try {
+    for (const daemon of ["http://192.0.2.1:18081", "http://127.0.0.1:38081"]) {
+      const result = entry(daemon);
+      check(result.status === 1 && /WITNESS_DAEMON_ALLOW_UNAUTHENTICATED_SIGNING/.test(String(result.stderr || "")),
+        "signing mode refuses a plain-HTTP daemon without an acknowledgment: " + daemon);
+    }
+    check(await startsEntry({ ...baseEnv, WITNESS_XMR_DAEMON: "https://192.0.2.1:18081" }),
+      "signing mode starts with an https:// daemon");
+    check(await startsEntry({ ...baseEnv, WITNESS_XMR_DAEMON: "http://127.0.0.1:38081",
+      WITNESS_DAEMON_ALLOW_UNAUTHENTICATED_SIGNING: "1" }),
+    "signing mode starts with a plain-HTTP daemon after the explicit acknowledgment");
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 }
 
 console.log("");
