@@ -87,7 +87,7 @@ The request and response are defined in [`../spec/witness-v1.md`](../spec/witnes
 | `/json_rpc`, `/get_transaction_pool_hashes`, `/v1/witness/slice` request body | 1 KiB |
 | `/get_transactions` request body | 512 KiB |
 | `txs_hashes` entries | 100 |
-| daemon JSON, including `get_info` and `get_block` | 8 MiB |
+| daemon JSON, including `get_block` | 8 MiB |
 | daemon `get_info` (tip read) answer | 64 KiB |
 | daemon pool answer | 2 MiB |
 | daemon transactions answer | 2 MiB |
