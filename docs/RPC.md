@@ -85,6 +85,7 @@ The request and response are defined in [`../spec/witness-v1.md`](../spec/witnes
 |---|---|
 | `/json_rpc`, `/get_transaction_pool_hashes`, `/v1/witness/slice` request body | 1 KiB |
 | `/get_transactions` request body | 512 KiB |
+| one request body's delivered frames | 4096 |
 | `txs_hashes` entries | 100 |
 | transactions in one returned block | 4096 |
 | daemon JSON, including `get_info` and `get_block` | 8 MiB |
@@ -103,7 +104,7 @@ The witness uses its own error shape, not a JSON-RPC `error` object:
 
 | Code | HTTP | Meaning |
 |---|---|---|
-| `bad-request` | 400 | malformed JSON, body too large, unsupported method, bad parameters or a bad txid list |
+| `bad-request` | 400 | malformed JSON, a body over its byte or frame limit, unsupported method, bad parameters or a bad txid list |
 | `method-not-allowed` | 405 | a known route received the wrong HTTP method; the answer carries `Allow` |
 | `unknown path` | 404 | the route is not in the registry; the answer carries `known` |
 | `daemon-unavailable` | 503 | the daemon did not answer or answered with a non-2xx HTTP status |
