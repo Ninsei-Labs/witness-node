@@ -431,7 +431,7 @@ export function createWitnessServer({
       return send(200, signingKey ? signWitnessSlice(slice, signingKey) : slice);
     } catch (error) {
       const answer = refusal(error);
-      if (error && error.params && error.params.why === "body-too-large") {
+      if (error && error.params && ["body-too-large", "body-too-many-parts"].includes(error.params.why)) {
         // The request body is paused; answer first, then close instead of draining an unbounded stream.
         res.once("finish", () => req.destroy());
       }

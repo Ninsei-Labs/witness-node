@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PUBLISH_SDK_PIN = "51518d214a7ae0f0717b4fb4f1b1617f90f65785";
+const PUBLISH_SDK_PIN = "4c56c3968d6a216918a416e0834a647ef953e12c";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readWorkflow = (name) => readFileSync(join(ROOT, ".github", "workflows", name), "utf8").replace(/\r\n/g, "\n");
 const check = readWorkflow("check.yml");
@@ -67,6 +67,8 @@ function findings(checkText, publishText) {
   need(checkText, "Run the SDK/witness interop check", "check.yml does not run the SDK/witness interop check");
   need(checkText, "Run the real monerod regtest check", "check.yml does not run the real monerod regtest check");
   need(checkText, "Versions must agree before a build", "check.yml has no version agreement gate");
+  need(checkText, "bun run check:version", "check.yml does not run the version self-test");
+  need(publishText, "bun run check:version", "publish.yml does not run the version self-test");
   ordered(checkText, "Versions must agree before a build", "Build the image",
     "check.yml builds before checking that the versions agree");
   ordered(checkText, "Check out the SDK client", "Build the image",
@@ -85,6 +87,23 @@ function findings(checkText, publishText) {
   need(publishText, "ref: " + PUBLISH_SDK_PIN, "publish.yml does not pin the SDK commit");
   need(publishText, "Versions must agree before a build", "publish.yml has no version agreement gate");
   need(publishText, "no-cache: true", "publish.yml may use a cached Bun executable");
+  need(publishText, "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25",
+    "publish.yml does not scan the release image");
+  need(publishText, "image-ref: witness-node:ci", "publish.yml scans a different image");
+  const scan = stepOf(publishText, "Scan the release image");
+  if (!scan) problems.push("publish.yml has no release image scan step");
+  else {
+    const body = scan.body.join("\n");
+    need(body, 'exit-code: "1"', "publish.yml does not fail on a release image finding");
+    need(body, "ignore-unfixed: true", "publish.yml does not limit the release scan to fixable findings");
+    need(body, "severity: CRITICAL,HIGH", "publish.yml does not scan Critical and High findings");
+    if (body.includes("continue-on-error")) problems.push("publish.yml lets the release image scan continue on error");
+  }
+  ordered(publishText, "Build the image", "Scan the release image",
+    "publish.yml scans before building the release image");
+  ordered(publishText, "Scan the release image", "Push the tagged image with provenance",
+    "publish.yml pushes before scanning the release image");
+  need(publishText, "--platform linux/amd64", "publish.yml does not pin the release platform");
   ordered(publishText, "Versions must agree before a build", "Push the tagged image with provenance",
     "publish.yml pushes before checking that the versions agree");
   need(publishText, "run: bun run check:interop", "publish.yml does not run the SDK/witness interop check");
@@ -186,7 +205,11 @@ const mutations = [
   ["Run the real monerod regtest check", "", "check.yml does not run the real monerod regtest check"],
   ["run: bun run check:interop", "", "publish.yml does not run the SDK/witness interop check"],
   ["Versions must agree before a build", "Version check missing", "check.yml has no version agreement gate"],
+  ["run: bun run check:version", "run: bun tools/check-version.mjs", "check.yml does not run the version self-test"],
   ["no-cache: true", "", "publish.yml may use a cached Bun executable"],
+  ["aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25", "", "publish.yml does not scan the release image"],
+  ["image-ref: witness-node:ci", "image-ref: witness-node:scan", "publish.yml scans a different image"],
+  ["--platform linux/amd64", "", "publish.yml does not pin the release platform"],
   ["--provenance=true", "", "publish.yml publishes without provenance"],
   ["!contains(github.ref_name, '-')", "", "publish.yml moves latest for a pre-release"],
   ["imagetools create -t \"$IMAGE:latest\"", "", "publish.yml does not move latest to the tagged digest"],

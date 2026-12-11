@@ -61,7 +61,7 @@ const publicHex = rawPublicKeyHex(keys.privateKey);
 const signed = signWitnessSlice(slice, keys.privateKey);
 
 console.log("=== 1) THE CHECKPOINT NAMES THE SLICE AND THE PINNED KEY ===");
-check(signed.checkpoint && signed.checkpoint.version === 1, "the checkpoint carries version 1");
+check(signed.checkpoint && signed.checkpoint.version === 2, "the checkpoint carries version 2");
 check(signed.checkpoint.network === "stagenet" && signed.checkpoint.grid === 20 && signed.checkpoint.slice === 5,
   "the checkpoint names network, grid and slice");
 check(signed.checkpoint.root === witnessSliceRoot(blocks), "the checkpoint root is the Merkle root of the blocks");
@@ -97,6 +97,8 @@ console.log("=== 3) A TAMPERED SLICE, ROOT, TIP OR SIGNATURE IS NOT VERIFIED ===
   const message = witnessCheckpointMessage(slice);
   const tamperedBlock = witnessSliceRoot(blocks.map((block, i) => i === 0 ? { ...block, hash: hash(999) } : block));
   check(tamperedBlock !== signed.checkpoint.root, "a changed block hash changes the root");
+  const tamperedTxid = witnessSliceRoot(blocks.map((block, i) => i === 5 ? { ...block, txids: ["cd".repeat(32)] } : block));
+  check(tamperedTxid !== signed.checkpoint.root, "a changed txid changes the root");
   const changedTip = { ...slice, complete: false, tip: { height: 119, hash: hash(119) } };
   check(witnessCheckpointMessage(changedTip) !== message, "a changed tip changes the signed bytes");
   const badSignature = { ...signed, checkpoint: { ...signed.checkpoint, signature: "00".repeat(64) } };

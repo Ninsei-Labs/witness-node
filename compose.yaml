@@ -5,11 +5,8 @@
 # ports.
 services:
   witness:
-    # Pin the release tag. The build block is for a local image; never deploy `latest`.
-    image: ghcr.io/ninsei-labs/witness-node:v0.3.2
-    build:
-      context: .
-      dockerfile: Dockerfile
+    # Pin the release tag. Build a local image explicitly; this deploy example must not build one.
+    image: ghcr.io/ninsei-labs/witness-node:v0.3.3
     container_name: witness-node
     env_file:
       - ./witness.env
@@ -23,5 +20,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 192m
+    pids_limit: 128
     stop_grace_period: 10s
     restart: unless-stopped

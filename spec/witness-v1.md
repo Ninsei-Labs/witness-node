@@ -61,7 +61,7 @@ compares the carried key with the configured one before it verifies.
 ```json
 {
   "checkpoint": {
-    "version": 1,
+    "version": 2,
     "network": "stagenet",
     "grid": 20,
     "slice": 73451,
@@ -74,14 +74,16 @@ compares the carried key with the configured one before it verifies.
 ```
 
 The root is a Merkle root over the slice blocks. A leaf is
-`sha256("ninsei-witness-checkpoint-v1:leaf\n" + height + "\n" + block_hash)`, where the hash is lowercase and
-unprefixed. An internal node is `sha256(left || right)`; when a level has an odd number of nodes, the last node is
-promoted unchanged. `tip` is `null` for a complete slice and `{height, hash}` for the partial tip slice.
+`sha256("ninsei-witness-checkpoint-v2:leaf\n" + height + "\n" + block_hash + "\n" + num_txes + "\n" + txids.join("\n"))`,
+where the hash and txids are lowercase and unprefixed. An internal node is `sha256(left || right)`; when a level
+has an odd number of nodes, the last node is promoted unchanged. `tip` is `null` for a complete slice and
+`{height, hash}` for the partial tip slice. The transaction list and its count are inside the signed root: a
+changed txid or a changed `num_txes` changes the checkpoint.
 
 The signature is Ed25519 over the UTF-8 bytes of this newline-delimited string, with no trailing newline:
 
 ```text
-ninsei-witness-checkpoint-v1
+ninsei-witness-checkpoint-v2
 <network>
 <grid>
 <slice>
@@ -92,10 +94,11 @@ ninsei-witness-checkpoint-v1
 <tip.height:tip.hash, or none>
 ```
 
-The signature binds the network, the fixed slice, the served range, the completion flag, the block root and the tip.
-It does not cover the transaction bodies; the client reads those from `/get_transactions` and matches them against
-the rooted block hashes. A witness without a configured key serves the same slice response without a checkpoint;
-clients that pin a key refuse that answer.
+The signature binds the network, the fixed slice, the served range, the completion flag, the block root with its
+transaction lists, and the tip. It does not cover the transaction bodies; the client reads those from
+`/get_transactions` and verifies each body against its txid. A version-1 checkpoint does not cover the txids and is
+therefore refused by a client that requires the v2 contract. A witness without a configured key serves the same
+slice response without a checkpoint; clients that pin a key refuse that answer.
 
 A key rotation is a restart with a new key file. Clients update the pin; an answer signed by the old key is refused
 after the pin changes. The key file contains a secret: keep it outside the image, readable only by the service user,

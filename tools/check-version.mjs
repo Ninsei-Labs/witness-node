@@ -14,12 +14,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const TAG = /^v?(\d+\.\d+\.\d+)$/;
+const TAG = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
 export function versionsFrom({ packageText, composeText, tag = null }) {
   const pkg = JSON.parse(packageText);
   const packageVersion = String(pkg.version || "");
-  const composeMatch = String(composeText).match(/ghcr\.io\/ninsei-labs\/witness-node:v([0-9]+\.[0-9]+\.[0-9]+)/);
+  const composeMatch = String(composeText).match(/ghcr\.io\/ninsei-labs\/witness-node:v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/);
   const composeVersion = composeMatch ? composeMatch[1] : null;
   const tagVersion = tag === null || tag === undefined || tag === "" ? null : (String(tag).match(TAG) || [])[1] || null;
   return { packageVersion, composeVersion, tagVersion, tag };
@@ -87,6 +87,9 @@ function cases() {
     dockerfileText = dockerfile() }) => runtimeProblems(runtimeFrom({ packageText, checkText, publishText, dockerfileText }));
 
   assert.deepEqual(verify({ packageText: pkg("0.1.2"), composeText: compose("0.1.2"), tag: "v0.1.2" }), []);
+  assert.deepEqual(verify({ packageText: pkg("0.1.2-rc.1"), composeText: compose("0.1.2-rc.1"), tag: "v0.1.2-rc.1" }), []);
+  assert.match(verify({ packageText: pkg("0.1.2"), composeText: compose("0.1.2"), tag: "v0.1.2-rc.1" }).join("\n"),
+    /package\.json says 0\.1\.2, the tag is v0\.1\.2-rc\.1/);
   assert.match(verify({ packageText: pkg("0.1.2"), composeText: compose("0.1.1"), tag: "v0.1.2" }).join("\n"),
     /package\.json says 0\.1\.2, compose\.yaml pins v0\.1\.1/);
   assert.match(verify({ packageText: pkg("0.1.2"), composeText: compose("0.1.2"), tag: "v0.1.1" }).join("\n"),
@@ -103,7 +106,7 @@ function cases() {
     /Dockerfile uses Bun 1\.4\.4/);
   assert.match(runtime({ packageText: pkg("0.1.2"), dockerfileText: dockerfile("1.4.5", "") }).join("\n"),
     /has no sha256 digest/);
-  console.log("version checks: 10 cases passed");
+  console.log("version checks: 12 cases passed");
 }
 
 if (process.argv.includes("--self-test")) {
@@ -113,7 +116,7 @@ if (process.argv.includes("--self-test")) {
     packageText: readFileSync(join(ROOT, "package.json"), "utf8"),
     composeText: readFileSync(join(ROOT, "compose.yaml"), "utf8"),
     // GITHUB_REF_NAME is "main" or a branch on ordinary runs. Only a tag is a version, and only a tag is compared.
-    tag: /^v\d+\.\d+\.\d+$/.test(process.env.GITHUB_REF_NAME || "") ? process.env.GITHUB_REF_NAME : null,
+    tag: /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(process.env.GITHUB_REF_NAME || "") ? process.env.GITHUB_REF_NAME : null,
   });
   const runtime = runtimeFrom({
     packageText: readFileSync(join(ROOT, "package.json"), "utf8"),
