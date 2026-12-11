@@ -14,7 +14,7 @@ Routes:
 
 ```text
 GET  /live             liveness; safe for public uptime checks
-GET  /health           readiness; may be public and is cached for WITNESS_HEALTH_TTL_MS
+GET  /health           readiness (daemon, network and tip age); cached for WITNESS_HEALTH_TTL_MS
 GET  /metrics          loopback only unless WITNESS_METRICS_PUBLISH=1
 GET  /info
 POST /json_rpc          get_info; get_block only with WITNESS_ALLOW_GET_BLOCK=1
@@ -38,9 +38,13 @@ endpoint: an exact height names the order's start or payout block.
 `WITNESS_ALLOW_POOL=0` to turn it off. It is a separate switch from exact-height `get_block`; a public operator can
 keep the pool route while leaving exact-height reads disabled.
 
-`/live` is liveness and does not read the daemon. `/health` is readiness against the daemon and network, `/metrics`
-is Prometheus text, and `/info` names the protocol and optional operator metadata. The health probe never prints the
-daemon URL. Metrics carry no order data, heights, txids or daemon URL.
+`/live` is liveness and does not read the daemon. `/health` is readiness against the daemon, the network and the
+tip's age. It reads `get_info` for the height and the sync state, then `get_last_block_header` for the tip's block
+time; a synchronized daemon whose tip is older than `WITNESS_MAX_TIP_AGE_SEC` is `503 not-ready` with
+`checks.tip: "stale"`. The answer carries `tipHeight`, `blockTime`, `tipAgeSec` and `maxTipAgeSec`, so a client can
+see the chain time without trusting a bare `ready`. `/metrics` is Prometheus text, and `/info` names the protocol
+and optional operator metadata. The health probe never prints the daemon URL. Metrics carry no order data,
+heights, txids or daemon URL.
 
 `/health` may be published through the public proxy so a client can avoid a witness whose daemon is still syncing.
 Its answer is cached for `WITNESS_HEALTH_TTL_MS` and is shared by every caller; it is a hint, not proof. A client that
@@ -106,6 +110,7 @@ Requirements before exposing it:
 - keep `WITNESS_METRICS_PUBLISH` unset and do not proxy `/metrics` to the public;
 - set `WITNESS_ALLOW_ORIGIN` to the exact site origin when the site is known; `*` is the default for an independent witness;
 - keep `WITNESS_MAX_INFLIGHT` small (the default is `4`; one slice costs up to 20 block reads plus one tip read);
+- keep `WITNESS_MAX_TIP_AGE_SEC` at the chain's tolerance (default `900`); `/health` turns `stale` when the daemon tip is older;
 - put `witness.env` outside the repository with mode `0600`; it contains the daemon URL and is not committed.
 
 An example nginx configuration:
@@ -274,8 +279,8 @@ bun run check:regtest
   the CodeQL pull-request trigger and the scheduled image scan.
 - `check:interop` fetches a real witness answer and parses it with the SDK's `src/witness-slice.mjs`. It also runs
   one witness through the documented nginx route for the empty and non-empty pool, so Docker is required. Set
-  `SDK_DIR` to the SDK checkout; CI checks out `Ninsei-Labs/sdk` at the pinned pool-aware commit
-  `c0b58ac1d96c5ee18f2be7d3ca79e545acf5b005`.
+  `SDK_DIR` to the SDK checkout; CI checks out `Ninsei-Labs/sdk` at the pinned main commit
+  `51518d214a7ae0f0717b4fb4f1b1617f90f65785` (0.66.0).
 - `check:regtest` starts pinned `monerod` and `wallet-rpc` containers, mines 180 blocks, creates a real transaction,
   and checks the pool before and after confirmation, the non-empty block, slice, transactions and compatibility
   `get_block`. It requires Docker and does not use a public network.

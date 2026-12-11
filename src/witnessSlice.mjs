@@ -203,6 +203,27 @@ export async function readDaemonTip({ daemonUrl, network, fetchImpl = globalThis
 }
 
 /**
+ * READ THE TOP BLOCK TIME. `get_info` has no timestamp, so readiness asks for the last block header. The
+ * timestamp is the chain's own clock: a daemon can stay `synchronized: true` after it stops receiving blocks,
+ * and a readiness answer without this field cannot tell a frozen tip from a current one.
+ */
+export async function readDaemonBlockTime({ daemonUrl, fetchImpl = globalThis.fetch, timeoutMs = 8000, signal = null } = {}) {
+  const answer = await daemonJsonRpc(daemonUrl, "get_last_block_header", {}, fetchImpl, timeoutMs, signal);
+  const header = answer && answer.block_header;
+  const height = Number(header && header.height);
+  const blockTime = Number(header && header.timestamp);
+  const hash = hashOf(header && header.hash);
+  if (!Number.isSafeInteger(height) || height < 0) {
+    throw new WitnessSliceError("bad-daemon-answer", { why: "no-block-height" });
+  }
+  if (!Number.isSafeInteger(blockTime) || blockTime <= 0) {
+    throw new WitnessSliceError("bad-daemon-answer", { why: "no-block-time" });
+  }
+  if (!hash) throw new WitnessSliceError("bad-daemon-answer", { why: "no-block-hash" });
+  return { height, hash, blockTime };
+}
+
+/**
  * A direct daemon route. The witness uses it for `/get_transactions`, whose request is the whole slice's txids.
  */
 export async function daemonDirect(daemonUrl, path, body, fetchImpl = globalThis.fetch, timeoutMs = 8000, signal = null, limitBytes = DAEMON_RESPONSE_LIMITS.json) {

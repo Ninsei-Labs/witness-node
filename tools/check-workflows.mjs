@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PUBLISH_SDK_PIN = "c0b58ac1d96c5ee18f2be7d3ca79e545acf5b005";
+const PUBLISH_SDK_PIN = "51518d214a7ae0f0717b4fb4f1b1617f90f65785";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readWorkflow = (name) => readFileSync(join(ROOT, ".github", "workflows", name), "utf8").replace(/\r\n/g, "\n");
 const check = readWorkflow("check.yml");
@@ -84,6 +84,7 @@ function findings(checkText, publishText) {
   need(publishText, "repository: Ninsei-Labs/sdk", "publish.yml does not check out the SDK client");
   need(publishText, "ref: " + PUBLISH_SDK_PIN, "publish.yml does not pin the SDK commit");
   need(publishText, "Versions must agree before a build", "publish.yml has no version agreement gate");
+  need(publishText, "no-cache: true", "publish.yml may use a cached Bun executable");
   ordered(publishText, "Versions must agree before a build", "Push the tagged image with provenance",
     "publish.yml pushes before checking that the versions agree");
   need(publishText, "run: bun run check:interop", "publish.yml does not run the SDK/witness interop check");
@@ -185,6 +186,7 @@ const mutations = [
   ["Run the real monerod regtest check", "", "check.yml does not run the real monerod regtest check"],
   ["run: bun run check:interop", "", "publish.yml does not run the SDK/witness interop check"],
   ["Versions must agree before a build", "Version check missing", "check.yml has no version agreement gate"],
+  ["no-cache: true", "", "publish.yml may use a cached Bun executable"],
   ["--provenance=true", "", "publish.yml publishes without provenance"],
   ["!contains(github.ref_name, '-')", "", "publish.yml moves latest for a pre-release"],
   ["imagetools create -t \"$IMAGE:latest\"", "", "publish.yml does not move latest to the tagged digest"],

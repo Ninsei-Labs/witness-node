@@ -25,7 +25,7 @@ The request is a JSON object with a `method`. The witness reads `method`, `param
 - An omitted `id` becomes `"witness"`. A `null` id stays `null`. Any other id is echoed unchanged.
 - A method outside this allowlist is refused before any daemon call. This is not an arbitrary `monerod` proxy.
 
-`get_info` performs the readiness check first. The daemon answer must have a safe integer `height`, a valid `top_block_hash` when the height is above zero, `synchronized: true`, `busy` and `busy_syncing` false, `untrusted` false, `status: "OK"` and a `nettype` matching `WITNESS_NETWORK`. A failure is a witness refusal, not a relayed daemon answer.
+`get_info` performs the readiness check first. The daemon answer must have a safe integer `height`, a valid `top_block_hash` when the height is above zero, `synchronized: true`, `busy` and `busy_syncing` false, `untrusted` false, `status: "OK"` and a `nettype` matching `WITNESS_NETWORK`. A failure is a witness refusal, not a relayed daemon answer. The `/health` probe also reads `get_last_block_header` and refuses to call a tip older than `WITNESS_MAX_TIP_AGE_SEC` ready.
 
 The successful `get_info` result is reduced to:
 

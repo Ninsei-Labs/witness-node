@@ -16,6 +16,7 @@
 //   WITNESS_ALLOW_GET_BLOCK  1/true/yes/on adds the narrow exact-height get_block compatibility method
 //   WITNESS_ALLOW_POOL       0 turns off the global pool-hashes route (default: on)
 //   WITNESS_HEALTH_TTL_MS    readiness probe cache (default: 5000)
+//   WITNESS_MAX_TIP_AGE_SEC  readiness limit for the age of the daemon tip block (default: 900)
 //   WITNESS_MAX_INFLIGHT     concurrent daemon-backed requests (default: 4)
 //   WITNESS_REQUEST_TIMEOUT_MS  request and header deadline (default: 10000)
 //   WITNESS_SLICE_DEADLINE_MS   total slice deadline (default: 55000)
@@ -50,6 +51,11 @@ if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
 const healthTtlMs = Number(envValue("WITNESS_HEALTH_TTL_MS") || 5000);
 if (!Number.isFinite(healthTtlMs) || healthTtlMs < 0) {
   console.error("witness: WITNESS_HEALTH_TTL_MS must be a non-negative number");
+  process.exit(1);
+}
+const maxTipAgeSec = Number(envValue("WITNESS_MAX_TIP_AGE_SEC") || 900);
+if (!Number.isInteger(maxTipAgeSec) || maxTipAgeSec <= 0) {
+  console.error("witness: WITNESS_MAX_TIP_AGE_SEC must be a positive integer");
   process.exit(1);
 }
 const maxInflight = Number(envValue("WITNESS_MAX_INFLIGHT") || 4);
@@ -93,7 +99,7 @@ if (keyFile) {
 
 const server = createWitnessServer({
   network, daemonUrl, allowOrigin, operator, contact, metricsPublished, healthTtlMs, maxInflight, timeoutMs,
-  requestTimeoutMs, headersTimeoutMs: requestTimeoutMs, allowGetBlock, allowPool, sliceDeadlineMs, signingKey,
+  maxTipAgeSec, requestTimeoutMs, headersTimeoutMs: requestTimeoutMs, allowGetBlock, allowPool, sliceDeadlineMs, signingKey,
 });
 server.on("error", (error) => {
   console.error(JSON.stringify({ event: "witness_listener_failed", why: String((error && error.message) || error) }));
