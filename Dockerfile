@@ -3,7 +3,7 @@
 # The service is read-only: no keys, no journal, no wallet and no write paths. The runtime is the Debian-based Bun
 # slim image, the same version the tests run under. The image user is an image contract (10001:10001), matching the
 # rest of the Ninsei services.
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
 
 # THE LABELS NAME THIS SERVICE, NOT THE BUN BASE IMAGE. Docker inherits the base labels unless every product
 # label is overridden; without these the image reports Bun's version, commit and build date.
